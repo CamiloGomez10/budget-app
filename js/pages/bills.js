@@ -124,7 +124,7 @@
         </div>`;
 
       const stats = `<div class="grid-4">
-        ${ui.stat({ label: payday ? 'Denna lönemånad' : 'Denna månad', value: bills.length, accent: 'var(--dark)' })}
+        ${ui.stat({ label: 'Räkningar', value: bills.length, accent: 'var(--dark)' })}
         ${ui.stat({ label: bills.some(b => b.shared) ? 'Din del att betala' : 'Totalt att betala', value: fmt.money(total), accent: 'var(--rose)' })}
         ${ui.stat({ label: 'Betalt', value: fmt.money(paid), accent: 'var(--caramel)' })}
         ${ui.stat({ label: 'Kvar', value: fmt.money(total - paid), accent: 'var(--dark)' })}
