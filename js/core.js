@@ -1004,6 +1004,8 @@ const App = (() => {
     const mineStart = editing && t.total != null ? t.amount : t.shareMine;
     const partner = calc.partnerName();
     const amount0 = editing && t.total != null ? t.total : t.amount;
+    // Uträkningen bakom beloppet (t.ex. 100-25) gäller bara om den fortfarande ger samma belopp
+    const calc0 = t.calc && window.calcInput && Number(window.calcInput.evaluate(t.calc)) === Number(amount0) ? t.calc : '';
     // Betalning av en räkning: räkningen styr upprepningen, så rutan Återkommande behövs inte
     const linkedBill = t.billId ? (state.bills.find(b => b.id === t.billId) || { name: t.title || 'räkning', recurrence: '' }) : null;
     dlg.innerHTML = `
@@ -1016,7 +1018,7 @@ const App = (() => {
           ${state.accounts.length > 1 ? `<label><input type="radio" name="type" value="transfer" ${t.type === 'transfer' ? 'checked' : ''}><span>Överföring</span></label>` : ''}
         </div>
         <div class="form-grid">
-          ${ui.field('<span id="txAmountLabel">Belopp</span>', ui.moneyInput(`name="amount" required step="any" value="${esc(amount0)}"`))}
+          ${ui.field('<span id="txAmountLabel">Belopp</span>', ui.moneyInput(`name="amount" required data-calc value="${esc(amount0)}"`))}<input type="hidden" name="calc" value="${esc(calc0)}">
           ${ui.field('Datum', `<input type="date" name="date" required value="${t.date}">`)}
           ${ui.field('Kategori', `<select name="category" id="txCategory"></select>`, 'tx-f-cat')}
           ${ui.field('Beskrivning', `<input name="title" placeholder="t.ex. ICA eller arbetsgivare" value="${esc(t.title)}">`)}
@@ -1147,6 +1149,8 @@ const App = (() => {
         const mine = f.get('mine');
         tx.amount = mine === '' || mine == null ? calc.splitShare(tx.total, calc.shareRatio(period.keyOf(tx.date), tx.category)).mine : r2(Number(mine));
       }
+      const formula = String(f.get('calc') || '').trim();
+      if (formula) tx.calc = formula;
       if (goalId !== undefined) tx.goalId = goalId;
       if (debtId !== undefined) tx.debtId = debtId;
       if (t.billId) { tx.billId = t.billId; tx.billMonth = t.billMonth; }

@@ -1,10 +1,19 @@
-// Räkna i beloppsfält (kr) som i Excel: skriv t.ex. =100-25 eller 1200/2 och få svaret
-// när du trycker Enter, Tab eller lämnar fältet. Decimaler skrivs med punkt (12.50); ett komma byts mot punkt.
+// Beloppsfält (kr):
+// - Bara siffror, ett decimalkomma och minus först går att skriva. Decimaler visas med komma
+//   (12,50); en punkt blir komma. Appen läser ändå talet som vanligt (12.5).
+// - Transaktionens belopp (data-calc): tryck = (Shift+0) så öppnas ett litet kort bredvid där
+//   man kan räkna, t.ex. 100-25. Svaret blir beloppet och uträkningen sparas med transaktionen,
+//   så kortet visas igen när man klickar på beloppet. Skriver man beloppet själv försvinner den.
 (() => {
   const SEL = '.input-money input';
-  const PLAIN = /^-?\d+(\.\d+)?$/;
+  const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const rawGet = i => proto.get.call(i);
+  const rawSet = (i, v) => proto.set.call(i, v);
+  const toComma = v => String(v ?? '').replace(/\./g, ',');
+  const toDot = v => String(v ?? '').replace(/,/g, '.');
+  const touch = window.matchMedia('(pointer: coarse)');
 
-  // Liten räknare utan eval: + − * / ( ) och decimaltal
+  // Liten räknare utan eval: + − * / ( ) och decimaltal (komma eller punkt)
   function evaluate(text) {
     const src = String(text).trim().replace(/^=/, '').replace(/\s+/g, '').replace(/,/g, '.').replace(/[×x]/gi, '*').replace(/÷/g, '/').replace(/−/g, '-');
     if (src === '') return '';
@@ -47,103 +56,174 @@
       return String(Math.round(v * 100) / 100);
     } catch (e) { return null; }
   }
+  // En uträkning är något mer än ett tal (minst ett räknetecken efter första tecknet)
+  const isFormula = s => /[+\-*/×÷−()]/.test(String(s).trim().replace(/^[-−]/, ''));
 
-  // Beloppsfälten är textfält med sifferknappsats (inte type="number"): då visas alltid
-  // punkt som decimaltecken (Chrome på svenska visar annars komma) och = + − * / går att skriva.
-  const isCalc = el => !!(el && el.matches && el.matches(SEL));
-
-  // Räkna ut fältets innehåll. Returnerar false om uträkningen inte går att förstå.
-  function finish(input, notify, commit) {
-    const before = input.value;
-    if (PLAIN.test(before.trim()) || before.trim() === '') { input.setCustomValidity(''); return true; }
-    const result = evaluate(before);
-    if (result === null) {
-      input.setCustomValidity('Uträkningen gick inte att förstå. Skriv t.ex. =100-25');
-      input.reportValidity();
-      return false;
+  // ---------- Fälten: visar komma, appen läser punkt ----------
+  function enhance(input) {
+    if (input._money) return;
+    input._money = true;
+    Object.defineProperty(input, 'value', {
+      configurable: true,
+      get() { return toDot(rawGet(this)); },
+      set(v) { rawSet(this, toComma(v)); },
+    });
+    rawSet(input, toComma(rawGet(input)));
+    // Mobil: sifferknappsatsen har inget =, så transaktionens belopp får en liten =-knapp
+    if (input.hasAttribute('data-calc') && touch.matches) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'calc-open';
+      b.textContent = '=';
+      b.setAttribute('aria-label', 'Räkna ut beloppet');
+      b.addEventListener('pointerdown', e => e.preventDefault());
+      b.addEventListener('click', () => openCard(input));
+      input.closest('.input-money').appendChild(b);
     }
-    input.setCustomValidity('');
-    input.value = result;
-    // Berätta för sidan om det nya värdet (sidan har inte sett uträkningen medan den skrevs)
-    if (notify) input.dispatchEvent(new Event('input', { bubbles: true }));
-    // Vissa fält sparas först vid "change" (t.ex. budgeten): skicka den när svaret räknas ut med = eller Enter
-    if (commit) input.dispatchEvent(new Event('change', { bubbles: true }));
-    return true;
   }
+  const scan = root => root.querySelectorAll && root.querySelectorAll(SEL).forEach(enhance);
+  scan(document);
+  new MutationObserver(list => list.forEach(m => m.addedNodes.forEach(n => {
+    if (n.nodeType !== 1) return;
+    if (n.matches(SEL)) enhance(n); else scan(n);
+  }))).observe(document.documentElement, { childList: true, subtree: true });
 
-  // Medan man skriver en uträkning (t.ex. "=100-") ska sidan inte läsa fältet
+  // Bara siffror, ett komma och minus först
+  function clean(s) {
+    let v = toComma(s).replace(/[^\d,-]/g, '').replace(/(?!^)-/g, '');
+    const c = v.indexOf(',');
+    if (c >= 0) v = v.slice(0, c + 1) + v.slice(c + 1).replace(/,/g, '');
+    return v;
+  }
+  const isMoney = el => !!(el && el._money);
+  const storeOf = input => input.form && input.form.querySelector('[name=calc]');
+
+  document.addEventListener('keydown', e => {
+    const input = e.target;
+    if (!isMoney(input) || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+    if (e.key === '=' && input.hasAttribute('data-calc')) { e.preventDefault(); openCard(input); return; }
+    if (!/[\d,.-]/.test(e.key)) e.preventDefault();
+  }, true);
+
   document.addEventListener('input', e => {
     const input = e.target;
-    if (!isCalc(input)) return;
-    input.setCustomValidity('');
-    // Decimaler skrivs alltid med punkt: ett komma byts direkt mot punkt
-    if (input.value.includes(',')) {
-      const pos = input.selectionStart;
-      input.value = input.value.replace(/,/g, '.');
+    if (!isMoney(input) || input._fromCalc) return;
+    const before = rawGet(input);
+    // Ett = som kommer in utan tangenttryckning (t.ex. från mobilens tangentbord) öppnar också kortet
+    if (before.includes('=') && input.hasAttribute('data-calc')) {
+      rawSet(input, clean(before));
+      openCard(input);
+      return;
+    }
+    const after = clean(before);
+    if (after !== before) {
+      const pos = Math.max(0, (input.selectionStart ?? after.length) - (before.length - after.length));
+      rawSet(input, after);
       try { input.setSelectionRange(pos, pos); } catch (err) { /* ignorera */ }
     }
-    if (!PLAIN.test(input.value.trim()) && input.value.trim() !== '') e.stopImmediatePropagation();
+    // Skriver man beloppet själv gäller inte uträkningen längre
+    const store = storeOf(input);
+    if (input.hasAttribute('data-calc') && store && store.value) { store.value = ''; closeCard(); }
   }, true);
 
-  // "change" kommer före "blur": räkna ut först så att sidan sparar svaret
-  document.addEventListener('change', e => { if (isCalc(e.target)) finish(e.target, true); }, true);
-  document.addEventListener('focusout', e => { if (isCalc(e.target)) finish(e.target, true); }, true);
-  document.addEventListener('keydown', e => {
-    if (e.key !== 'Enter' || !isCalc(e.target)) return;
-    if (!finish(e.target, true, true)) e.preventDefault();
-  }, true);
-  // Säkerhet: räkna ut alla fält innan ett formulär skickas
+  // Formulär läses med FormData: ge dem punkt under själva skickandet
   document.addEventListener('submit', e => {
-    for (const input of e.target.querySelectorAll(SEL)) {
-      if (!finish(input, true)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
-    }
+    closeCard();
+    const inputs = [...e.target.querySelectorAll(SEL)].filter(isMoney);
+    inputs.forEach(i => rawSet(i, toDot(rawGet(i))));
+    setTimeout(() => inputs.forEach(i => rawSet(i, toComma(rawGet(i)))));
   }, true);
 
-  // Mobil: sifferknappsatsen saknar + − × ÷, så en rad med räkneknappar visas under fältet
-  const touch = window.matchMedia('(pointer: coarse)');
-  const KEYS = [['+', '+'], ['−', '-'], ['×', '*'], ['÷', '/'], ['=', '=']];
-  let bar = null;
-  function showBar(input) {
-    hideBar();
-    if (!touch.matches) return;
-    bar = document.createElement('div');
-    bar.className = 'calc-bar';
-    bar.setAttribute('role', 'group');
-    bar.setAttribute('aria-label', 'Räkna');
-    bar.innerHTML = KEYS.map(([label, ch]) => `<button type="button" data-ch="${ch}" ${ch === '=' ? 'class="calc-eq" aria-label="Räkna ut"' : ''}>${label}</button>`).join('');
-    // Knapparna får inte ta fokus från fältet (då skulle tangentbordet stängas)
-    bar.addEventListener('pointerdown', e => e.preventDefault());
-    bar.addEventListener('mousedown', e => e.preventDefault());
-    bar.addEventListener('click', e => {
-      const b = e.target.closest('button');
-      if (!b) return;
-      if (b.dataset.ch === '=') { if (finish(input, true, true)) input.blur(); return; }
-      const start = input.selectionStart ?? input.value.length;
-      const end = input.selectionEnd ?? start;
-      input.setRangeText(b.dataset.ch, start, end, 'end');
-      input.focus();
+  // Klick på ett belopp som kommer från en uträkning visar kortet igen
+  document.addEventListener('click', e => {
+    const input = e.target;
+    if (isMoney(input) && input.hasAttribute('data-calc') && storeOf(input)?.value && !card) openCard(input);
+  });
+
+  // ---------- Kortet med uträkningen ----------
+  let card = null;
+  function openCard(input) {
+    closeCard();
+    const store = storeOf(input);
+    card = document.createElement('div');
+    card.className = 'calc-card';
+    card.innerHTML = `
+      <div class="calc-card-head"><span class="overline">Uträkning</span>
+        <button type="button" class="calc-close" aria-label="Stäng uträkningen">×</button></div>
+      <input type="text" class="calc-expr" inputmode="decimal" autocomplete="off" placeholder="t.ex. 100-25" aria-label="Uträkning">
+      <div class="calc-ops">${[['+', 'Plus'], ['−', 'Minus'], ['×', 'Gånger'], ['÷', 'Delat med']].map(([o, l]) => `<button type="button" data-op="${o}" aria-label="${l}">${o}</button>`).join('')}</div>
+      <p class="calc-result"></p>
+      <p class="calc-hint">Svaret blir beloppet. Enter stänger.</p>`;
+    card._input = input;
+    (input.closest('dialog') || document.body).appendChild(card);
+    const expr = card.querySelector('.calc-expr');
+    const result = card.querySelector('.calc-result');
+    rawSet(expr, toComma(store && store.value ? store.value : rawGet(input)));
+
+    const update = () => {
+      const text = rawGet(expr);
+      const r = evaluate(text);
+      if (r === '') { result.textContent = ''; if (store) store.value = ''; return; }
+      if (r === null) { result.innerHTML = '<span class="calc-wait">…</span>'; return; }
+      result.textContent = `= ${App.fmt.money(Number(r))}`;
+      if (store) store.value = isFormula(text) ? toDot(text).replace(/\s+/g, '') : '';
+      input._fromCalc = true;
+      input.value = r;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input._fromCalc = false;
+    };
+    expr.addEventListener('input', () => {
+      // Bara siffror, komma och räknetecken
+      const before = rawGet(expr);
+      const after = before.replace(/\./g, ',').replace(/[*xX]/g, '×').replace(/[/:]/g, '÷').replace(/[^\d,+\-×÷−()\s]/g, '');
+      if (after !== before) rawSet(expr, after);
+      update();
     });
-    input.closest('.input-money').appendChild(bar);
-    bar._input = input;
-    placeBar();
+    expr.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); closeCard(); input.focus(); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCard(); input.focus(); }
+    });
+    card.querySelector('.calc-close').addEventListener('click', () => { closeCard(); input.focus(); });
+    // Knapparna + − × ÷ (mobilens sifferknappsats saknar dem) skriver tecknet där markören står
+    card.querySelectorAll('[data-op]').forEach(b => {
+      b.addEventListener('pointerdown', e => e.preventDefault());
+      b.addEventListener('click', () => {
+        const start = expr.selectionStart ?? rawGet(expr).length;
+        const end = expr.selectionEnd ?? start;
+        expr.setRangeText(b.dataset.op, start, end, 'end');
+        expr.focus();
+        update();
+      });
+    });
+    update();
+    placeCard();
+    setTimeout(() => { if (!card) return; expr.focus(); const n = rawGet(expr).length; expr.setSelectionRange(n, n); });
   }
-  // Raden ligger fast mot skärmen precis under fältet (så att den inte klipps av en tabell
-  // som scrollar i sidled), högerställd mot fältet och alltid inom skärmen.
-  function placeBar() {
-    if (!bar) return;
-    const r = bar._input.getBoundingClientRect();
+  function closeCard() { if (card) { card.remove(); card = null; } }
+
+  // Precis under beloppsfältet och lika bred (får täcka andra fält medan man räknar)
+  function placeCard() {
+    if (!card) return;
+    const input = card._input;
+    if (!input.isConnected) { closeCard(); return; }
+    const r = input.getBoundingClientRect();
     const vw = document.documentElement.clientWidth;
-    const w = Math.min(vw - 16, Math.max(232, r.width));
-    bar.style.width = `${w}px`;
-    bar.style.top = `${r.bottom + 4}px`;
-    bar.style.left = `${Math.max(8, Math.min(r.right - w, vw - 8 - w))}px`;
+    const width = Math.min(vw - 16, r.width); // lika bred som beloppsfältet
+    card.style.width = `${width}px`;
+    card.style.left = `${Math.max(8, Math.min(r.left, vw - 8 - width))}px`;
+    card.style.top = `${r.bottom + 6}px`;
   }
-  window.addEventListener('scroll', placeBar, true);
-  window.addEventListener('resize', placeBar);
-  if (window.visualViewport) window.visualViewport.addEventListener('resize', placeBar);
-  function hideBar() { if (bar) { bar.remove(); bar = null; } }
-  document.addEventListener('focusin', e => { if (isCalc(e.target)) showBar(e.target); });
-  document.addEventListener('focusout', e => { if (e.target.matches && e.target.matches(SEL)) hideBar(); });
+  window.addEventListener('scroll', placeCard, true);
+  window.addEventListener('resize', placeCard);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', placeCard);
+  // Klick utanför kortet (och utanför beloppet) stänger det
+  document.addEventListener('pointerdown', e => {
+    if (card && !card.contains(e.target) && e.target !== card._input && !e.target.closest('.calc-open')) closeCard();
+  }, true);
+  // Escape i kortet ska inte stänga hela rutan
+  document.addEventListener('cancel', e => { if (card) { e.preventDefault(); closeCard(); } }, true);
+  // Stängs rutan försvinner kortet också
+  document.addEventListener('close', () => closeCard(), true);
 
   window.calcInput = { evaluate };
 })();
