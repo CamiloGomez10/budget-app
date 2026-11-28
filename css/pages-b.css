@@ -28,7 +28,7 @@
   display: block; font-size: 9.5px; line-height: 1.3; padding: 2px 4px; border-radius: 4px;
   background: var(--tan); color: var(--dark); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.bill-chip-dark { background: var(--dark); color: var(--white); }
+.bill-chip-dark { background: var(--active); color: var(--accent); }
 .bill-chip-paid { opacity: 0.5; text-decoration: line-through; }
 .acc-list > li.acc-item { display: block; padding: 0; }
 .acc-item details > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 12px 0; }
@@ -50,7 +50,7 @@
 .acc-tx-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acc-tx b { white-space: nowrap; }
 .acc-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.tx-move-hint { grid-column: 1 / -1; margin: -4px 0 0; color: var(--dark); }
+.tx-move-hint { grid-column: 1 / -1; margin: -4px 0 0; color: var(--accent); }
 #accDonut { margin: 0 auto; }
 
 /* ---------- Sparande ---------- */
@@ -88,11 +88,11 @@
 .debt-cols p:last-child { font-weight: 600; overflow-wrap: anywhere; }
 .debt-warn { color: var(--danger); }
 .debt-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.nw-hero { background: var(--dark); color: var(--white); border-radius: var(--radius); padding: 22px 24px; box-shadow: var(--shadow); }
-.nw-hero .overline { color: rgba(255, 255, 255, 0.7); }
-.nw-hero-value { font-family: var(--serif); font-size: 40px; font-weight: 600; line-height: 1.1; font-variant-numeric: lining-nums tabular-nums; }
-.nw-hero-sub { font-size: 12px; color: rgba(255, 255, 255, 0.72); margin: 2px 0 14px; }
-.nw-hero .hit:hover, .nw-hero .hit:focus { fill: rgba(255, 255, 255, 0.08); }
+.nw-hero { background: var(--card); border: 1px solid var(--card-border); color: var(--text); border-radius: var(--radius); padding: 24px; box-shadow: inset 0 2px 0 var(--accent); }
+
+.nw-hero-value { font-family: var(--sans); font-size: 38px; font-weight: 550; letter-spacing: -0.015em; line-height: 1.1; font-variant-numeric: lining-nums tabular-nums; }
+.nw-hero-sub { font-size: 12.5px; color: var(--muted); margin: 4px 0 14px; }
+
 .nw-sum { font-size: 18px; color: var(--text); }
 .nw-bar { height: 14px; background: var(--track); border-radius: 99px; overflow: hidden; margin-bottom: 6px; }
 .nw-bar > span { display: block; height: 100%; border-radius: 99px; }
@@ -111,7 +111,7 @@
 
 /* Investeringskonton: marknadsvärde */
 .acc-gain { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.acc-gain .pos { color: #2f7a4f; font-weight: 600; }
+.acc-gain .pos { color: var(--success); font-weight: 600; }
 .acc-gain .neg { font-weight: 600; }
 .acc-value { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .acc-value .input-money { max-width: none; min-width: 0; }
@@ -155,14 +155,90 @@
 .bill-card-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .bill-card .date-badge { width: 40px; height: 42px; border-radius: 9px; }
 .bill-card .date-badge b { font-size: 16px; }
-.bill-card.is-late .date-badge { background: #f1d9cf; color: #8a3a22; }
+.bill-card.is-late .date-badge { background: rgba(215, 130, 120, 0.12); border-color: rgba(215, 130, 120, 0.35); color: var(--danger); }
 .bill-card-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .bill-card-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bill-card-name small { font-size: 12px; color: var(--muted); }
 .bill-card .amount { font-size: 16px; white-space: nowrap; }
-.bill-card .btn-primary { background: var(--dark); color: var(--white); }
+.bill-card .btn-primary { background: var(--accent); color: #141210; }
 .bill-rec { color: var(--caramel); font-weight: 700; margin-right: 5px; }
 .bill-late { color: var(--rose); font-weight: 600; }
 .bill-next-head { margin: 10px 4px 0; padding-top: 12px; border-top: 1px dashed var(--card-border); }
 .bill-legend { font-size: 12px; margin: 10px 4px 0; }
 .bill-del { align-self: flex-start; margin-top: 4px; }
+
+/* ---------- Räkningar: tabell, status och minikalender (bildens layout) ---------- */
+.bill-table-wrap { overflow-x: auto; }
+.bill-table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.bill-table th { text-align: left; font-size: 10.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); padding: 0 10px 10px; border-bottom: 1px solid var(--card-border); white-space: nowrap; }
+.bill-table td { padding: 10px; border-bottom: 1px solid var(--card-border); vertical-align: middle; }
+.bill-table tr:last-child td { border-bottom: 0; }
+.bill-table th:first-child, .bill-table td:first-child { padding-left: 0; }
+.bill-tr:hover td { background: var(--hover); }
+.bill-td-date { color: var(--muted); white-space: nowrap; }
+.bill-th-amount, .bill-td-amount { text-align: right !important; white-space: nowrap; font-weight: 600; }
+.bill-td-act { text-align: right; width: 1%; white-space: nowrap; }
+.bill-name-btn { display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.bill-ico { width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center; border: 1px solid var(--border-strong); color: var(--muted); }
+.bill-name-text { display: flex; flex-direction: column; min-width: 0; }
+.bill-name-text small { color: var(--muted); font-size: 12px; }
+.bill-tr.is-paid .bill-name-text b, .bill-tr.is-paid .bill-td-amount { color: var(--muted); }
+.status-badge { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+.status-badge.is-due { color: var(--accent); background: rgba(214, 193, 165, 0.14); }
+.status-badge.is-paid { color: var(--success); background: rgba(128, 169, 139, 0.14); }
+.status-badge.is-late { color: var(--danger); background: rgba(215, 130, 120, 0.14); }
+.mcal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px 4px; text-align: center; padding: 6px 0 2px; }
+.mcal-wd { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--faint); padding-bottom: 10px; }
+.mcal-day { position: relative; display: grid; place-items: center; width: 100%; max-width: 40px; aspect-ratio: 1; margin: 0 auto; border-radius: 50%; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mcal-day.is-empty { visibility: hidden; }
+.mcal-day.is-today { background: var(--accent); color: #141210; font-weight: 700; }
+.mcal-day.has-bill { color: var(--text); font-weight: 600; }
+.mcal-day.has-bill::after { content: ""; position: absolute; bottom: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.mcal-day.is-paid::after { background: var(--success); }
+.mcal-day.is-late::after { background: var(--danger); }
+.mcal-day.is-today::after { background: #141210; }
+.mcal-legend { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--card-border); font-size: 12px; color: var(--muted); }
+.mcal-legend i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--accent); }
+.mcal-legend i.is-paid { background: var(--success); }
+.mcal-legend i.is-late { background: var(--danger); }
+@media (max-width: 760px) {
+  .bill-table thead { display: none; }
+  .bill-table td.bill-td-date { display: none; }
+}
+
+/* ---------- Mål: kort med bild (bildens layout) ---------- */
+.goal-total-row { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.goal-total-row .donut-center b { font-size: 18px; }
+.goal-total-sum { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.goal-total-sum .muted { font-size: 14px; font-weight: 400; }
+.goal-cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.goal-card { background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; transition: border-color var(--ease); }
+.goal-card:hover { border-color: var(--border-strong); }
+.goal-cover { position: relative; height: 128px; background-size: cover; background-position: center; }
+.goal-cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 45%, rgba(22, 22, 22, 0.85)); }
+.goal-cover:not(.has-image)::before {
+  content: ""; position: absolute; inset: 0; opacity: 0.6;
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 130' preserveAspectRatio='none'><g fill='none' stroke='%23D6C1A5' stroke-opacity='0.18'><path d='M0 90 C 90 40, 170 120, 260 70 S 360 30, 400 60'/><path d='M0 105 C 100 60, 180 135, 270 88 S 370 50, 400 80'/></g></svg>") center / cover no-repeat;
+}
+.goal-card-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; margin-top: -26px; position: relative; z-index: 1; }
+.goal-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.goal-card-name { font-family: var(--serif); font-size: 22px; font-weight: 500; line-height: 1.15; }
+.goal-card-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.goal-card-target { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.goal-card-pct { color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.goal-card-sub, .goal-card-src { margin: 0; font-size: 12px; }
+.goal-card .goal-actions { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.goal-card .goal-actions .icon-btn { margin-left: auto; }
+.goal-card .goal-history { font-size: 12.5px; }
+.goal-card .goal-history summary { cursor: pointer; color: var(--muted); }
+.goal-add { max-width: 640px; }
+.file-input { padding: 7px 10px; font-weight: 400; font-size: 13px; }
+.file-input::file-selector-button { border: 1px solid var(--border-strong); background: var(--hover); color: var(--text); border-radius: 8px; padding: 5px 10px; margin-right: 10px; font: inherit; cursor: pointer; }
+
+/* ---------- Förmögenhet: nyckeltal + utveckling (bildens layout) ---------- */
+.nw-top { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: stretch; }
+.nw-kpis { display: grid; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .nw-top { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .nw-kpis { grid-template-columns: 1fr; } }
+
+@media (max-width: 420px) { .mcal { gap: 6px 2px; } .mcal-day { font-size: 13px; } }

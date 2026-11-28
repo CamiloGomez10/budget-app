@@ -100,10 +100,32 @@
     </li>`;
   }
 
+  // Nytt konto i en ruta (formuläret syns bara då)
+  function openNewAccount() {
+    App.formDialog({
+      overline: 'Konto', title: 'Nytt konto', submit: 'Lägg till konto',
+      body: `${ui.field('Namn', '<input name="name" required placeholder="t.ex. Lönekonto">')}
+        ${ui.field('Typ', `<select name="type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>`)}
+        ${ui.field('Startsaldo', ui.moneyInput('name="start" value="0"'))}
+        <p class="muted">Vad kontot hade när du började med budgeten. Har du lagt in alla transaktioner sedan dess kan du lämna 0.</p>`,
+      onSubmit(f) {
+        const name = String(f.get('name')).trim();
+        if (!name) return false;
+        App.update(st => {
+          const id = uid();
+          st.accounts.push({ id, name, type: f.get('type'), startBalance: Number(f.get('start')) || 0, categories: [], archived: false });
+          if (!st.settings.defaultAccountId && f.get('type') === 'checking') st.settings.defaultAccountId = id;
+        });
+      },
+    });
+  }
+
   App.page({
     id: 'formogenhet',
     title: 'Förmögenhet',
     heading: 'Förmögenhet',
+    subtitle: 'Din ekonomiska helhet: tillgångar, skulder och nettoförmögenhet.',
+    action: { label: 'Nytt konto', run: () => openNewAccount() }, // formuläret visas bara i rutan
     icon: 'chart',
 
     render(s) {
@@ -115,12 +137,18 @@
       const liab = calc.totalDebt();
       const noAccount = s.transactions.filter(t => !t.accountId).length;
 
-      const hero = `<section class="nw-hero">
-        <p class="overline">Nettoförmögenhet</p>
-        <p class="nw-hero-value">${fmt.money(calc.netWorth())}</p>
-        <p class="nw-hero-sub">Tillgångar ${fmt.money(assets)} − skulder ${fmt.money(liab)}. Räknas fram av sig självt vid slutet av varje budgetmånad.</p>
-        <div class="chart" id="nwHeroChart"></div>
-      </section>`;
+      // Överst (bildens layout): tre nyckeltal och en linje för nettoförmögenheten över tid
+      const rowsH = history();
+      const nwNow = calc.netWorth();
+      const nwPrev = rowsH.length > 1 ? rowsH[rowsH.length - 2].value : null;
+      const hero = `<div class="nw-top">
+        <div class="nw-kpis">
+          ${ui.stat({ label: 'Nettoförmögenhet', icon: 'database', value: fmt.money0(nwNow), trend: { change: nwPrev > 0 ? (nwNow - nwPrev) / nwPrev : null } })}
+          ${ui.stat({ label: 'Tillgångar', icon: 'wallet', value: fmt.money0(assets) })}
+          ${ui.stat({ label: 'Skulder', icon: 'card', value: `<span class="${liab > 0 ? 'neg' : ''}">${liab > 0 ? '− ' : ''}${fmt.money0(liab)}</span>` })}
+        </div>
+        ${ui.card({ title: '<span class="card-title-sans">Utveckling (nettoförmögenhet)</span>', body: '<div class="chart" id="nwHeroChart"></div>' })}
+      </div>`;
 
       const list = ui.card({
         overline: 'Det du äger', title: 'Konton',
@@ -144,17 +172,6 @@
         body: `${liabRows.length ? `<ul class="rows">${liabRows.map(l => `<li><span style="flex:1">${esc(l.name)}${l.sub ? ` <span class="muted">· ${esc(l.sub)}</span>` : ''}</span><b>${fmt.money(l.value)}</b></li>`).join('')}</ul>` : '<p class="muted">Inga skulder. Snyggt!</p>'}
           <p class="muted acc-help"><a class="link" href="#/skulder">Hantera skulder under Mål</a></p>`,
       });
-      const add = ui.card({
-        overline: 'Skapa', title: 'Lägg till konto',
-        body: `<form id="accForm" class="form-stack">
-          ${ui.field('Namn', '<input name="name" required placeholder="t.ex. Lönekonto">')}
-          ${ui.field('Typ', `<select name="type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>`)}
-          ${ui.field('Startsaldo', ui.moneyInput('name="start" value="0"'))}
-          <p class="muted">Vad kontot hade när du började med budgeten. Har du lagt in alla transaktioner sedan dess kan du lämna 0.</p>
-          <button class="btn btn-primary btn-block" type="submit">Lägg till konto</button>
-        </form>`,
-      });
-
       const arch = archived.length ? ui.card({
         overline: 'Arkiv', title: 'Arkiverade konton',
         body: `<p class="muted acc-help">Arkiverade konton räknas inte i tillgångarna, men deras transaktioner finns kvar.</p>
@@ -162,15 +179,14 @@
             <button class="btn btn-secondary btn-small" data-restore="${a.id}">Återställ</button></li>`).join('')}</ul>`,
       }) : '';
 
-      return `${hero}<div class="grid-2-1">${list}<div class="stack">${debtsCard}${add}${arch}</div></div>`;
+      return `${hero}<div class="grid-2-1">${list}<div class="stack">${debtsCard}${arch}</div></div>`;
     },
 
     mount(root) {
       const rows = history();
-      charts.bars(root.querySelector('#nwHeroChart'), {
-        label: 'Nettoförmögenhet per månad', labels: rows.map(r => shortLabel(r.key)),
-        tooltipLabels: rows.map(r => fmt.cap(fmt.month(r.key))), wide: true, onDark: true, highlightLast: true, height: 170,
-        series: [{ name: 'Nettoförmögenhet', color: '#b9a48c', highlight: '#fffaf2', values: rows.map(r => Math.max(0, r.value)) }],
+      charts.line(root.querySelector('#nwHeroChart'), {
+        label: 'Nettoförmögenhet per månad', labels: rows.map(r => shortLabel(r.key)), name: 'Nettoförmögenhet',
+        tooltipLabels: rows.map(r => fmt.cap(fmt.month(r.key))), height: 150, values: rows.map(r => r.value),
       });
       const edit = (id, fn) => App.update(st => { const a = st.accounts.find(x => x.id === id); if (a) fn(a, st); });
 
@@ -247,17 +263,6 @@
         }
       });
 
-      root.querySelector('#accForm').addEventListener('submit', e => {
-        e.preventDefault();
-        const f = new FormData(e.target);
-        const name = String(f.get('name')).trim();
-        if (!name) return;
-        App.update(st => {
-          const id = uid();
-          st.accounts.push({ id, name, type: f.get('type'), startBalance: Number(f.get('start')) || 0, categories: [], archived: false });
-          if (!st.settings.defaultAccountId && f.get('type') === 'checking') st.settings.defaultAccountId = id;
-        });
-      });
     },
   });
 })();

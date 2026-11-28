@@ -31,12 +31,13 @@ const App = (() => {
   const DEFAULT_INCOME = [{ name: 'Lön' }, { name: 'Övrig inkomst' }];
   const OTHER_PARENT = 'Övrigt';
 
+  // Diagramfärger (mörkt tema): beige huvudserie, rött för utgifter, dämpat för planerat
   const COLORS = {
-    income: '#8a4522',    // inkomster / faktiskt utfall
-    expense: '#d4925e',   // utgifter
-    planned: '#c08a4e',   // planerat
-    actual: '#8a4522',
-    dark: '#54382d',
+    income: '#D6C1A5',    // inkomster
+    expense: '#D78278',   // utgifter
+    planned: '#5F5A53',   // planerat
+    actual: '#D6C1A5',    // faktiskt utfall
+    dark: '#D6C1A5',
   };
 
   // ---------- Små hjälpare ----------
@@ -771,6 +772,12 @@ const App = (() => {
     check: 'M5 12l5 5 9-10',
     lock: 'M6 11h12v9H6zM9 11V8a3 3 0 016 0v3',
     sparkle: 'M12 3v6M12 15v6M3 12h6M15 12h6',
+    trophy: 'M8 4h8v5a4 4 0 01-8 0zM8 6H5v1a3 3 0 003 3M16 6h3v1a3 3 0 01-3 3M12 13v4M8 21h8M10 17h4v4h-4z',
+    database: 'M12 8c3.9 0 7-1.3 7-3s-3.1-3-7-3-7 1.3-7 3 3.1 3 7 3zM5 5v14c0 1.7 3.1 3 7 3s7-1.3 7-3V5M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3',
+    search: 'M11 18a7 7 0 110-14 7 7 0 010 14zM20 20l-4-4',
+    arrowUp: 'M12 19V5M6 11l6-6 6 6',
+    arrowDown: 'M12 5v14M6 13l6 6 6-6',
+    receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
   };
   const icon = (name, size) =>
     `<svg class="icon" ${size ? `width="${size}" height="${size}"` : ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name] || ''}"/></svg>`;
@@ -785,12 +792,29 @@ const App = (() => {
       return `<section class="card ${cls}" ${id ? `id="${id}"` : ''}>${head}${body}</section>`;
     },
     // Statkort. variant: '' | 'dark' | 'tan'. accent: färg på topplinjen.
-    stat({ label, value, hint = '', variant = '', accent = '' }) {
-      return `<div class="stat ${variant ? 'stat-' + variant : ''} ${accent ? 'stat-accent' : ''}" ${accent ? `style="--accent-line:${accent}"` : ''}>
-        <p class="stat-label">${label}</p>
+    // Nyckeltalskort. icon: ikonnamn i en rund ruta, trend: { change (andel, t.ex. 0.12), good: true om ökning är bra },
+    // spark: värden för en liten linje, bar: andel 0..1 för en liten stapel
+    stat({ label, value, hint = '', variant = '', accent = '', icon: ic = '', trend = null, spark = null, bar = null }) {
+      const t = trend && Number.isFinite(trend.change) && trend.change !== 0 ? trend : null;
+      const goodUp = !t || t.good !== false;
+      const tone = t ? ((t.change > 0) === goodUp ? 'up' : 'down') : '';
+      return `<div class="stat ${variant ? 'stat-' + variant : ''} ${ic ? 'stat-has-icon' : ''}">
+        <div class="stat-top">${ic ? `<span class="stat-icon">${icon(ic, 16)}</span>` : ''}<p class="stat-label">${label}</p></div>
         <p class="stat-value">${value}</p>
-        ${hint ? `<p class="stat-hint">${hint}</p>` : ''}
+        <div class="stat-foot">
+          ${t ? `<span class="stat-trend is-${tone}">${icon(t.change > 0 ? 'arrowUp' : 'arrowDown', 12)}${t.change > 0 ? '+' : '−'}${fmt.pct(Math.abs(t.change))}</span>` : ''}
+          ${hint ? `<span class="stat-hint">${hint}</span>` : ''}
+          ${bar != null ? `<span class="stat-bar"><span style="width:${Math.round(clamp(bar, 0, 1) * 100)}%"></span></span>` : ''}
+          ${spark && spark.length > 1 ? ui.spark(spark, tone === 'down' ? 'var(--danger)' : 'var(--accent)') : ''}
+        </div>
       </div>`;
+    },
+    // Liten linje (sparkline) som SVG-sträng
+    spark(values, color = 'var(--accent)') {
+      const w = 84, h = 28, min = Math.min(...values), max = Math.max(...values), span = max - min || 1;
+      const pts = values.map((v, i) => [i * (w / (values.length - 1)), h - 3 - ((v - min) / span) * (h - 6)]);
+      const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+      return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path d="${d}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
     },
     // Tan-remsa med nyckeltal: [{label, value}]
     strip(items) {
@@ -932,13 +956,71 @@ const App = (() => {
     },
 
     /**
+     * Linjediagram med mjuk yta under. opts: { labels, values, tooltipLabels, height, label, color, format }
+     */
+    line(el, opts) {
+      if (!el) return;
+      const { labels, values } = opts;
+      const color = opts.color || '#D6C1A5';
+      const format = opts.format || fmt.money;
+      const id = 'lg' + Math.random().toString(36).slice(2, 8);
+      const draw = () => {
+        const W = Math.max(280, el.clientWidth || 600);
+        const H = opts.height || 200;
+        const pad = { top: 12, right: 10, bottom: 24, left: 42 };
+        const innerW = W - pad.left - pad.right, innerH = H - pad.top - pad.bottom;
+        // Axeln börjar nära de lägsta värdena (inte på 0), så att förändringar syns
+        const vMin = Math.min(...values), vMax = Math.max(...values);
+        const step = niceMax(Math.max(4, (vMax - vMin) * 1.25) / 4);
+        let min = Math.floor((vMin - (vMax - vMin) * 0.15) / step) * step;
+        if (vMin >= 0 && min < 0) min = 0;
+        while (min + step * 4 < vMax) min += step;
+        const max = min + step * 4;
+        const n = values.length;
+        const x = i => pad.left + (n === 1 ? innerW / 2 : (i / (n - 1)) * innerW);
+        const y = v => pad.top + innerH - ((v - min) / (max - min)) * innerH;
+        const pts = values.map((v, i) => [x(i), y(v)]);
+        // Mjuk kurva (Catmull-Rom → Bézier)
+        let d = `M${pts[0][0]},${pts[0][1]}`;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+          const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+          const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+          d += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+        }
+        let svg = `<defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity="0.28"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>`;
+        for (let k = 0; k <= 4; k++) {
+          const v = min + step * k;
+          svg += `<line class="grid-line" x1="${pad.left}" x2="${W - pad.right}" y1="${y(v)}" y2="${y(v)}"/>`;
+          svg += `<text class="axis-label" x="${pad.left - 8}" y="${y(v) + 4}" text-anchor="end">${v === 0 ? '0' : fmt.axis(v)}</text>`;
+        }
+        svg += `<path d="${d} L${pts[n - 1][0]},${y(min)} L${pts[0][0]},${y(min)} Z" fill="url(#${id})"/>`;
+        svg += `<path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`;
+        svg += `<circle cx="${pts[n - 1][0]}" cy="${pts[n - 1][1]}" r="4" fill="${color}" stroke="var(--card)" stroke-width="2"/>`;
+        const every = Math.max(1, Math.ceil(n / (W < 500 ? 4 : 6)));
+        labels.forEach((l, i) => { if (i % every === 0 || i === n - 1) svg += `<text class="axis-label" x="${x(i)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${esc(l)}</text>`; });
+        const slot = n > 1 ? innerW / (n - 1) : innerW;
+        values.forEach((v, i) => {
+          svg += `<rect class="hit" data-i="${i}" tabindex="0" x="${x(i) - slot / 2}" y="${pad.top}" width="${slot}" height="${innerH}" aria-label="${esc(labels[i])}: ${esc(format(v))}"/>`;
+        });
+        el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || 'Linjediagram')}">${svg}</svg>`;
+        el.querySelectorAll('.hit').forEach(rc => {
+          const i = Number(rc.dataset.i);
+          bindTooltip(rc, `<b>${esc(opts.tooltipLabels ? opts.tooltipLabels[i] : labels[i])}</b>${tipRow(color, opts.name || 'Värde', format(values[i]))}`);
+        });
+      };
+      draw();
+      el._redraw = draw;
+    },
+
+    /**
      * Ringdiagram. items: [{ name, color, value }], center: { label, value }
      */
     donut(el, { items, center = {}, size = 200, label = 'Ringdiagram' }) {
       if (!el) return;
       const list = items.filter(i => i.value > 0);
       const total = sum(list.map(i => i.value));
-      const R = 80, SW = 22, C = 2 * Math.PI * R, GAP = list.length > 1 ? 2 : 0;
+      const R = 82, SW = 16, C = 2 * Math.PI * R, GAP = list.length > 1 ? 3 : 0;
       let offset = 0;
       const segs = list.map((e, i) => {
         const len = (e.value / total) * C;
@@ -1294,9 +1376,9 @@ const App = (() => {
   // Sidor med samma grupp visas som ett menyval med flikar högst upp
   const GROUPS = {
     oversikt: { title: 'Översikt', icon: 'home' },
-    budget: { title: 'Budget', icon: 'calendar' },
-    mal: { title: 'Mål', icon: 'target' },
-    formogenhet: { title: 'Förmögenhet', icon: 'chart' },
+    budget: { title: 'Budget', icon: 'bars' },
+    mal: { title: 'Mål', icon: 'trophy' },
+    formogenhet: { title: 'Förmögenhet', icon: 'database' },
   };
   // Gamla adresser (sidor som slagits ihop) leder till sin nya plats
   const ALIASES = {
@@ -1327,17 +1409,23 @@ const App = (() => {
     return `<nav class="page-tabs" aria-label="${esc(GROUPS[p.group].title)}">${tabs.map(t =>
       `<a href="#/${t.id}" class="page-tab" ${t === p ? 'aria-current="page"' : ''}>${esc(t.tab || t.title)}</a>`).join('')}</nav>`;
   }
+  // Sidhuvud: rubrik och kort förklaring, sidans flikar bredvid, sidans huvudåtgärd till höger.
+  // p.action: { label, run | form } (standard: Ny transaktion), false = ingen knapp
+  // heading och subtitle kan vara text eller en funktion (t.ex. hälsning efter tid och läget)
+  const val = v => (typeof v === 'function' ? v(state) : v);
   function topbarHTML(p) {
-    return `<div class="page-top">
-      <div>
-        <p class="overline">${esc(p.group ? GROUPS[p.group].title : (p.overline || p.title))}</p>
-        <h1 class="page-title">${esc(p.heading || p.title)}</h1>
+    const action = p.action || { label: 'Ny transaktion' };
+    return `<div class="page-top ${p.hero ? 'page-top-hero' : ''}">
+      <div class="page-head">
+        ${p.hero ? `<p class="overline">${esc(p.group ? GROUPS[p.group].title : (p.overline || p.title))}</p>` : ''}
+        <h1 class="page-title">${esc(val(p.heading) || (p.group ? GROUPS[p.group].title : p.title))}</h1>
+        ${p.subtitle ? `<p class="page-sub">${esc(val(p.subtitle))}</p>` : ''}
       </div>
-      <div class="page-actions">
-        <button class="btn btn-primary" id="addTxBtn">${icon('plus', 14)} Lägg till transaktion</button>
-      </div>
+      ${tabsHTML(p)}
+      ${p.action === false ? '' : `<div class="page-actions">
+        <button class="btn btn-primary btn-action" id="addTxBtn">${icon('plus', 14)} ${esc(action.label)}</button>
+      </div>`}
     </div>
-    ${tabsHTML(p)}
 `;
   }
 
@@ -1362,7 +1450,13 @@ const App = (() => {
       body = ui.card({ title: 'Något gick fel', body: `<p class="muted">${esc(err.message)}</p>` });
     }
     root.innerHTML = topbarHTML(p) + `<div class="page-body">${body}</div>`;
-    root.querySelector('#addTxBtn').addEventListener('click', () => openTransactionDialog());
+    root.querySelector('#addTxBtn')?.addEventListener('click', () => {
+      // action.form: sidans eget formulär (t.ex. nytt mål) visas och får fokus
+      const f = p.action && p.action.form && root.querySelector(p.action.form);
+      if (f) { f.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => f.querySelector('input, select')?.focus({ preventScroll: true }), 300); }
+      else if (p.action && p.action.run) p.action.run(root);
+      else openTransactionDialog();
+    });
     if (p.mount) {
       try { p.mount(root.querySelector('.page-body'), state); } catch (err) { console.error(err); }
     }
@@ -1387,6 +1481,8 @@ const App = (() => {
       document.getElementById('menuBtn').setAttribute('aria-expanded', 'true');
     });
     document.getElementById('scrim').addEventListener('click', closeMenu);
+    // Kontorundeln öppnar kontorutan (synk).
+    document.getElementById('avatarBtn')?.addEventListener('click', () => document.querySelector('#syncBox .sync-btn')?.click());
     window.addEventListener('hashchange', render);
     let timer;
     window.addEventListener('resize', () => {

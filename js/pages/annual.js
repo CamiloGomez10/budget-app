@@ -2,14 +2,14 @@
 (() => {
   const { fmt, calc, ui, charts, sum, today, COLORS } = App;
   let year = null; // sätts till aktuell budgetperiods år vid första visningen
-  const ACCENTS = ['var(--dark)', 'var(--rose)', 'var(--caramel)', '#7f6348'];
+  const ACCENTS = ['var(--border-strong)'];
 
   App.page({
     id: 'arsbudget',
     group: 'budget',
     tab: 'År',
     title: 'Årsbudget',
-    heading: 'Årsbudget',
+    subtitle: 'Hela året: planerat mot faktiskt, månad för månad.',
     icon: 'bars',
 
     render() {

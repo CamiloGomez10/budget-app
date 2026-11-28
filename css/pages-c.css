@@ -11,7 +11,7 @@
 /* ---------- Inställningar ---------- */
 .set-gap { margin-bottom: 12px; }
 .set-text { margin-bottom: 10px; }
-.set-saved { color: #3f5a1f; font-weight: 600; font-size: 12.5px; text-align: center; }
+.set-saved { color: var(--success); font-weight: 600; font-size: 12.5px; text-align: center; }
 .set-pills { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .set-pill {
   display: inline-flex; align-items: center; gap: 7px;
@@ -64,5 +64,18 @@
 /* Delade kostnader */
 .set-checks { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .set-checks .check { align-self: flex-start; min-height: 32px; }
-.set-tag-shared { background: #dfe9e1; color: #2f5d3e; }
+.set-tag-shared { background: rgba(128, 169, 139, 0.14); color: var(--success); }
 .set-backup-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Inställningar: sektionsmeny till vänster (bildens layout) ---------- */
+.set-layout { display: grid; gap: 20px; grid-template-columns: 240px minmax(0, 1fr); align-items: start; }
+.set-nav { position: sticky; top: 90px; display: flex; flex-direction: column; gap: 2px; padding: 8px; background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); }
+.set-nav-btn { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; color: var(--muted); font: 500 13.5px/1.2 var(--sans); padding: 10px 12px; border-radius: 10px; cursor: pointer; text-align: left; transition: background var(--ease), color var(--ease); }
+.set-nav-btn:hover { background: var(--hover); color: var(--text); }
+.set-nav-btn[aria-pressed="true"] { background: var(--active); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+.set-panels { min-width: 0; }
+@media (max-width: 860px) {
+  .set-layout { grid-template-columns: 1fr; }
+  .set-nav { position: static; flex-direction: row; overflow-x: auto; }
+  .set-nav-btn { white-space: nowrap; }
+}

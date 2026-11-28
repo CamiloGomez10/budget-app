@@ -274,12 +274,13 @@
     }));
   }
 
+  let bud = null; // sammanfattningen, ritas i mount
   App.page({
     id: 'manadsbudget',
     group: 'budget',
     tab: 'Månad',
     title: 'Månadsbudget',
-    heading: 'Månadsbudget',
+    subtitle: 'Planera, följ upp och håll koll på dina utgifter.',
     icon: 'calendar',
 
     render(s) {
@@ -332,7 +333,7 @@
 
       const plan = ui.card({
         overline: 'Fördela inkomsten',
-        title: 'Budget per kategori',
+        title: 'Planera kategorierna',
         right: (() => {
           const from = calc.plannedFrom(key);
           if (from === key) return '';
@@ -369,11 +370,42 @@
           <p class="muted split-help">Räknas på ${calc.monthTotals(key).income ? 'periodens inkomster' : 'den förväntade inkomsten'} (${fmt.money(sp.income)}). Vilken grupp en kategori hör till ändrar du under Inställningar.</p>`,
       });
 
-      return `${head}${plan}<div class="grid-2">${split}${chart}</div>`;
+      // Sammanfattning (bildens layout): ring för använd budget + kompakt tabell per kategori
+      const rows = expItems.filter(x => x.planned > 0 || x.actual > 0).sort((a, b) => b.planned - a.planned);
+      const usedShare = expPlanned > 0 ? expActual / expPlanned : 0;
+      const summary = `<div class="grid-1-2 bud-summary">
+        ${ui.card({
+          body: `<div class="bud-donut-wrap"><div id="budDonut"></div>
+            <ul class="cat-list bud-legend">${rows.filter(x => x.actual > 0).map(x => `<li><span class="swatch" style="background:${x.color}"></span><span class="name">${esc(x.name)}</span><span class="pct">${fmt.pct(expActual > 0 ? x.actual / expActual : 0)}</span></li>`).join('') || '<li class="muted">Inga utgifter ännu</li>'}</ul></div>`,
+        })}
+        ${ui.card({
+          title: '<span class="card-title-sans">Budget per kategori</span>',
+          body: rows.length ? `<div class="bud-table-wrap"><table class="bud-table">
+            <thead><tr><th>Kategori</th><th>Budget</th><th>Utfall</th><th>Kvar</th><th>Förbrukat</th></tr></thead>
+            <tbody>${rows.map(x => {
+              const sh = x.planned > 0 ? x.actual / x.planned : (x.actual > 0 ? 1 : 0);
+              const over = x.actual > x.planned;
+              return `<tr>
+                <td><span class="swatch" style="background:${x.color}"></span> ${esc(x.name)}</td>
+                <td>${fmt.money0(x.planned)}</td><td>${fmt.money0(x.actual)}</td>
+                <td class="${over ? 'neg' : ''}">${fmt.money0(x.planned - x.actual)}</td>
+                <td><div class="bud-used">${ui.progress(Math.min(1, sh), over ? 'var(--danger)' : 'var(--accent)')}<span class="${over ? 'neg' : ''}">${fmt.pct(sh)}</span></div></td>
+              </tr>`;
+            }).join('')}</tbody></table></div>` : ui.empty('Ingen budget ännu', 'Fyll i planerade belopp i tabellen nedan.'),
+        })}
+      </div>`;
+      bud = { rows, usedShare, expActual, expPlanned };
+      return `${head}${summary}${plan}<div class="grid-2">${split}${chart}</div>`;
     },
 
     mount(root, s) {
       const key = keyOf();
+      if (bud && root.querySelector('#budDonut')) {
+        charts.donut(root.querySelector('#budDonut'), {
+          items: bud.rows.map(x => ({ name: x.name, color: x.color, value: x.actual })), size: 200, label: 'Använd budget per kategori',
+          center: { value: fmt.pct(bud.usedShare), sub: `${fmt.money0(bud.expActual)} av ${fmt.money0(bud.expPlanned)}` },
+        });
+      }
       // Diagrammet visar huvudkategorierna för utgifter (underkategorierna syns i tabellen)
       const groups = calc.grouped(key).filter(g => g.kind === 'expense');
       charts.bars(root.querySelector('#monChart'), {

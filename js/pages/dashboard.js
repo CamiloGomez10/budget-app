@@ -2,13 +2,28 @@
 // behöver ses över, kommande räkningar och hur målen går. Trender finns i fliken bredvid.
 (() => {
   const { fmt, calc, ui, charts, esc, today, period } = App;
+  const RANGES = [{ id: '1m', label: '1M', months: 1 }, { id: '3m', label: '3M', months: 3 }, { id: '6m', label: '6M', months: 6 }, { id: '1y', label: '1Å', months: 12 }];
+  let devRange = '1m';
+  // Punkter för Utveckling: dagar i perioden (1M), annars veckor (3–6M) eller halvmånader (1Å)
+  function devPoints(key, months) {
+    const end = App.parseISO(App.iso(today()));
+    const start = App.parseISO(period.range(App.addMonths(key, 1 - months)).start);
+    const stepDays = months === 1 ? 1 : months <= 6 ? 7 : 14;
+    const pts = [];
+    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + stepDays)) pts.push(App.iso(d));
+    if (pts[pts.length - 1] !== App.iso(end)) pts.push(App.iso(end));
+    return pts;
+  }
 
   App.page({
     id: 'oversikt',
     group: 'oversikt',
     tab: 'Denna period',
     title: 'Översikt',
-    heading: 'Välkommen tillbaka.',
+    // Rubriken är månaden det gäller, under står hur många dagar som är kvar
+    heading: () => fmt.cap(fmt.monthName(Number(period.current().slice(5)) - 1)),
+    subtitle: () => { const d = period.daysLeft(period.current()); return `${d} ${d === 1 ? 'dag' : 'dagar'} kvar`; },
+    hero: true,
     icon: 'home',
 
     render(s) {
@@ -27,37 +42,52 @@
       const periodBills = calc.billsInRange(range.start, range.end);
       const onTrack = t.net >= 0 && (plannedTotal === 0 || t.expense <= plannedTotal);
 
-      const hero = `
-        <section class="hero" style="${s.settings.heroImage ? `background-image:linear-gradient(90deg,rgba(43,33,28,.55),rgba(43,33,28,.05) 70%),url(${s.settings.heroImage})` : ''}">
-          <div class="hero-text">
-            <p class="overline">Budget</p>
-            <h2>Lite mer ordning.<br>Mycket mer frihet.</h2>
-            <p>Ditt nästa kapitel</p>
-          </div>
-          <label class="btn btn-small hero-btn">Byt foto<input type="file" accept="image/*" id="heroInput" hidden></label>
-        </section>`;
-
-      const summary = `
-        <div class="dash-summary">
-          <div>
-            <h2 class="card-title">Dina pengar, tydligt ordnade.</h2>
-            <p class="muted">${t.income > 0 ? `${fmt.pct(Math.max(0, remainingShare))} av inkomsten finns kvar.` : 'Lägg till en inkomst för att komma igång.'}</p>
-          </div>
-          <div class="dash-health">
-            <p class="overline">Månadens hälsa</p>
-            <p class="serif dash-health-value">${onTrack ? 'I fas' : 'Se över'}</p>
-          </div>
-        </div>`;
-
+      // Nyckeltal med förändring mot förra perioden och en liten linje för de senaste sex perioderna
+      const keys6 = Array.from({ length: 6 }, (_, i) => App.addMonths(key, i - 5));
+      const hist = keys6.map(k => calc.monthTotals(k));
+      const prev = hist[4];
+      const change = (cur, before) => (before > 0 ? (cur - before) / before : null);
+      const nwSeries = calc.netWorthSeries(keys6).map(x => x.value);
+      const nwNow = calc.netWorth();
+      const nwPrev = nwSeries[4];
       // Kvar att spendera följer kontosaldot men tar hänsyn till månadens obetalda räkningar
       const sp = calc.spendable(key);
+      const r0 = App.parseISO(range.start), r1 = App.parseISO(range.end);
+      const totalDays = Math.round((r1 - r0) / 864e5) + 1;
+      const elapsed = Math.min(1, Math.max(0, (totalDays - daysLeft + 1) / totalDays));
       const stats = `
         <div class="grid-4">
-          ${ui.stat({ label: 'Total inkomst', value: fmt.money(t.income), hint: rangeLabel ? `Lönemånad ${rangeLabel}` : `Registrerat i ${monthName}`, variant: 'dark' })}
-          ${ui.stat({ label: 'Totala utgifter', value: fmt.money(t.expense), hint: t.saving ? `Sparande ${fmt.money0(t.saving)} räknas inte hit` : t.income > 0 ? `${fmt.pct(t.expense / t.income)} av inkomsten` : '–' })}
-          ${ui.stat({ label: 'Kvar att spendera', value: sp ? fmt.money(sp.left) : '–', hint: sp ? `Saldo ${fmt.money0(sp.balance)} − obetalt ${fmt.money0(sp.owed)}` : 'Lägg till ett lönekonto under Förmögenhet', variant: 'tan' })}
-          ${ui.stat({ label: 'Nettoförmögenhet', value: fmt.money(calc.netWorth()), hint: '<a class="link" href="#/formogenhet">Tillgångar − skulder</a>' })}
+          ${ui.stat({ label: 'Inkomst', icon: 'arrowUp', value: fmt.money0(t.income), trend: { change: change(t.income, prev.income) }, spark: hist.map(h => h.income), hint: rangeLabel ? '' : `I ${monthName}` })}
+          ${ui.stat({ label: 'Utgifter', icon: 'arrowDown', value: fmt.money0(t.expense), trend: { change: change(t.expense, prev.expense), good: false }, spark: hist.map(h => h.expense), hint: t.saving ? `+ sparat ${fmt.money0(t.saving)}` : '' })}
+          ${ui.stat({ label: 'Kvar att spendera', icon: 'wallet', value: sp ? fmt.money0(sp.left) : '–', hint: sp ? `${fmt.pct(elapsed)} av perioden` : 'Lägg till ett lönekonto', bar: sp ? elapsed : null })}
+          ${ui.stat({ label: 'Nettoförmögenhet', icon: 'chart', value: fmt.money0(nwNow), trend: { change: change(nwNow, nwPrev) }, spark: [...nwSeries.slice(0, 5), nwNow] })}
         </div>`;
+
+      // Utveckling: saldot på lönekontot över tid (1M = perioden dag för dag, annars per vecka/månad)
+      const devCard = ui.card({
+        title: '<span class="card-title-sans">Utveckling</span>',
+        right: `<div class="range-pills" role="tablist" aria-label="Tidsperiod">${RANGES.map(r => `<button type="button" class="range-pill" data-range="${r.id}" aria-pressed="${devRange === r.id}">${r.label}</button>`).join('')}</div>`,
+        body: calc.defaultAccount()
+          ? `<div class="chart" id="dashDev"></div><p class="muted dev-sub">Saldo på ${esc(calc.defaultAccount().name)}</p>`
+          : ui.empty('Inget konto ännu', 'Lägg till ett lönekonto under Förmögenhet.'),
+      });
+
+      // Mål: det första sparmålet som en ring, med belopp och vad som är kvar
+      const gl = calc.goals();
+      const g0 = gl.find(g => g.target > 0 && g.current < g.target) || gl[0];
+      const goalCard = ui.card({
+        title: '<span class="card-title-sans">Mål</span>',
+        right: '<a class="link" href="#/sparande">Se alla →</a>',
+        body: g0 ? `<div class="goal-hero">
+            <div id="dashGoalRing"></div>
+            <div class="goal-hero-text">
+              <p class="goal-hero-name">${esc(g0.name)}</p>
+              <p class="goal-hero-sum">Spara ${fmt.money0(g0.target)}</p>
+              <p class="muted">${fmt.money0(Math.max(0, g0.target - g0.current))} kvar</p>
+              ${ui.progress(g0.target > 0 ? g0.current / g0.target : 0, 'var(--accent)')}
+            </div>
+          </div>` : ui.empty('Inga mål ännu', 'Skapa ett sparmål under Mål.'),
+      });
 
       // Saker att se över: räkningar som passerat, kategorier över budget, konton på minus
       const todayISO = App.iso(now);
@@ -82,6 +112,7 @@
         { label: 'Sparkvot', value: t.income > 0 ? fmt.pct(saveRate, 1) : '–', hint: t.income > 0 ? `Sparat ${fmt.money0(saved)} + kvar ${fmt.money0(Math.max(0, t.net))}` : '' },
         { label: 'Utrymme per dag', value: fmt.money(Math.max(0, t.net) / daysLeft), hint: `${daysLeft} dagar kvar` },
         { label: 'Buffert räcker', value: runway == null ? '–' : `${fmt.num(runway, 1)} mån` },
+        { label: 'Månadens hälsa', value: `<span class="${onTrack ? 'health-ok' : 'health-warn'}">${onTrack ? 'I fas' : 'Se över'}</span>`, hint: t.income > 0 ? `${fmt.pct(Math.max(0, remainingShare))} av inkomsten kvar` : '' },
       ]);
 
       const byCat = calc.byCategory(calc.txInMonth(key));
@@ -137,10 +168,29 @@
           : ui.empty('Inga räkningar denna period', 'Lägg till räkningar under Räkningar.'),
       });
 
-      return `${hero}${summary}${stats}${strip}${alertCard}<div class="grid-2">${upcoming}${goals}</div>${spending}`;
+      return `${stats}<div class="grid-2-1">${devCard}${goalCard}</div>${strip}${alertCard}${spending}<div class="grid-2">${upcoming}${goals}</div>`;
     },
 
     mount(root, s) {
+      const acc = calc.defaultAccount();
+      const drawDev = () => {
+        const el = root.querySelector('#dashDev');
+        if (!el || !acc) return;
+        const r = RANGES.find(x => x.id === devRange);
+        const pts = devPoints(period.current(), r.months);
+        const values = pts.map(d => calc.balances(d)[acc.id] || 0);
+        const lbl = d => { const x = App.parseISO(d); return `${x.getDate()} ${fmt.monthShort(x.getMonth())}`; };
+        charts.line(el, { labels: pts.map(lbl), tooltipLabels: pts.map(d => fmt.date(d)), values, height: 210, name: acc.name, label: `Saldo på ${acc.name}` });
+      };
+      drawDev();
+      root.querySelectorAll('.range-pill').forEach(b => b.addEventListener('click', () => {
+        devRange = b.dataset.range;
+        root.querySelectorAll('.range-pill').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        drawDev();
+      }));
+      const gl = calc.goals();
+      const g0 = gl.find(g => g.target > 0 && g.current < g.target) || gl[0];
+      if (g0) charts.ring(root.querySelector('#dashGoalRing'), { share: g0.target > 0 ? g0.current / g0.target : 0, size: 128, stroke: 12, color: 'var(--accent)', center: { value: fmt.pct(g0.target > 0 ? g0.current / g0.target : 0) } });
 
       const key = period.current();
       const byCat = calc.byCategory(calc.txInMonth(key));
@@ -154,25 +204,7 @@
       charts.ring(root.querySelector('#dashBudget'), {
         share, size: 180, color: share > 1 ? 'var(--rose)' : 'var(--dark)',
         center: { value: fmt.pct(share), label: 'Använt', sub: share <= 1 ? `Kvar ${fmt.money0(planned - t.expense)}` : `Över ${fmt.money0(t.expense - planned)}` },
-      });      // Byt hero-foto: skalas ner så att det får plats i localStorage
-      const input = root.querySelector('#heroInput');
-      input.addEventListener('change', () => {
-        const file = input.files[0];
-        if (!file) return;
-        const img = new Image();
-        img.onload = () => {
-          const scale = Math.min(1, 1600 / img.width);
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(img.width * scale);
-          canvas.height = Math.round(img.height * scale);
-          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-          const data = canvas.toDataURL('image/jpeg', 0.8);
-          URL.revokeObjectURL(img.src);
-          App.update(st => { st.settings.heroImage = data; });
-        };
-        img.src = URL.createObjectURL(file);
-      });
-    },
+      });    },
   });
 
   function recurrenceLabel(r) {

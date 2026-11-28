@@ -1,7 +1,7 @@
 // Rapporter & insikter – trender och fördelning över en period.
 (() => {
   const { fmt, calc, ui, charts, esc, sum, ym, today, addMonths, COLORS } = App;
-  const SAVE = '#b8892f'; // sparandets färg (samma som i transaktionslistan)
+  const SAVE = '#80A98B'; // sparandets färg (samma som i transaktionslistan)
   let period = 'year'; // 'year' | '12m'
 
   function monthKeys() {
@@ -44,7 +44,9 @@
     group: 'oversikt',
     tab: 'Trender',
     title: 'Trender',
-    heading: 'Trender över tid',
+    heading: 'Trender',
+    subtitle: () => (period === 'year' ? `Hittills i år` : 'Senaste 12 månaderna'),
+    hero: true,
     icon: 'report',
 
     render(s) {
@@ -53,17 +55,22 @@
       const periodLabel = period === 'year' ? 'I år' : 'Senaste 12 månaderna';
       const principal = sum(d.payments.map(p => p.amount));
 
-      const select = `<div class="rep-bar">
-          <label class="select-pill"><span class="sr-only">Period</span>
-            <select id="repPeriod">
-              <option value="year" ${period === 'year' ? 'selected' : ''}>I år</option>
-              <option value="12m" ${period === '12m' ? 'selected' : ''}>Senaste 12 månaderna</option>
-            </select>
-          </label>
+      // Samma upplägg som Denna period: nyckeltal med minigraf överst, periodval bredvid diagrammen
+      const tot = k => sum(d.months.map(m => m[k]));
+      const half = Math.floor(d.months.length / 2);
+      const halves = k => [sum(d.months.slice(0, half).map(m => m[k])), sum(d.months.slice(half).map(m => m[k]))];
+      const chg = ([a, b]) => (a > 0 ? (b - a) / a : null);
+      const nwFirst = d.nwValues[0], nwLast = d.nwValues[d.nwValues.length - 1];
+      const select = `<div class="range-pills" role="tablist" aria-label="Period">${[['year', 'I år'], ['12m', '12 mån']].map(([v, l]) => `<button type="button" class="range-pill" data-period="${v}" aria-pressed="${period === v}">${l}</button>`).join('')}</div>`;
+      const kpis = `<div class="grid-4">
+          ${ui.stat({ label: 'Inkomster', icon: 'arrowUp', value: fmt.money0(tot('income')), trend: { change: chg(halves('income')) }, spark: d.months.map(m => m.income), hint: periodLabel })}
+          ${ui.stat({ label: 'Utgifter', icon: 'arrowDown', value: fmt.money0(tot('expense')), trend: { change: chg(halves('expense')), good: false }, spark: d.months.map(m => m.expense), hint: periodLabel })}
+          ${ui.stat({ label: 'Sparat', icon: 'trend', value: fmt.money0(tot('saving')), trend: { change: chg(halves('saving')) }, spark: d.savingsCum, hint: periodLabel })}
+          ${ui.stat({ label: 'Nettoförmögenhet', icon: 'chart', value: fmt.money0(calc.netWorth()), trend: { change: nwFirst > 0 ? (nwLast - nwFirst) / nwFirst : null }, spark: d.nwValues.length > 1 ? d.nwValues : null })}
         </div>`;
 
       const spending = ui.card({
-        overline: 'Utgiftstrend', title: 'Utgifter per månad', right: `<span>${periodLabel}</span>`,
+        title: '<span class="card-title-sans">Utgifter per månad</span>', right: select,
         body: hasTx
           ? `<div class="chart" id="repSpending"></div>${ui.tableView(['Månad', 'Utgifter'], d.months.map(m => [longLabel(m.key), fmt.money0(m.expense)]))}`
           : ui.empty('Ditt diagram visas här när du har lagt in data.', 'Lägg till en transaktion för att börja.'),
@@ -111,12 +118,12 @@
           : ui.empty('Ditt diagram visas här när du har lagt in data.', 'Registrera en betalning under Mål › Skulder för att börja.'),
       });
 
-      return `${select}${spending}<div class="grid-2">${where}${cashflow}</div><div class="grid-2">${savings}${position}</div>${monthly}`;
+      return `${kpis}${spending}<div class="grid-2">${where}${cashflow}</div><div class="grid-2">${savings}${position}</div>${monthly}`;
     },
 
     mount(root, s) {
       const d = data(s);
-      root.querySelector('#repPeriod').addEventListener('change', e => { period = e.target.value; App.render(); });
+      root.querySelectorAll('[data-period]').forEach(b => b.addEventListener('click', () => { period = b.dataset.period; App.render(); }));
       const labels = d.keys.map(label);
       const tips = d.keys.map(longLabel);
       charts.bars(root.querySelector('#repSpending'), {

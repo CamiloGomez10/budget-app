@@ -95,12 +95,32 @@
   }
   const WEEKDAYS = ['M', 'T', 'O', 'T', 'F', 'L', 'S'];
   let selected = null; // budgetperiod ("2026-12" = lönemånaden som slutar i december); sätts vid första visningen
+  let billTab = 'due'; // Kommande | Betalda | Alla
+  // Ny räkning i en ruta. Förfallodag: idag om den ligger i vald månad, annars månadens första dag.
+  function openNewBill() {
+    const r = App.period.range(selected || App.period.current());
+    const todayIso = App.iso(today());
+    App.formDialog({
+      overline: 'Räkning', title: 'Ny räkning', submit: 'Lägg till',
+      body: billFields(App.state, { dueDate: todayIso >= r.start && todayIso <= r.end ? todayIso : r.start }),
+      onSubmit(f) {
+        const b = readBill(f);
+        if (!b.name || !b.dueDate) return false;
+        App.update(s => { s.bills.push({ id: uid(), ...b }); });
+      },
+    });
+    wireBillShare(document.querySelector('#dialog form'));
+  }
+
   App.page({
     id: 'rakningar',
     title: 'Räkningar',
-    heading: 'Räkningar & kalender',
+    heading: 'Räkningar',
+    subtitle: 'Håll koll på kommande och betalda räkningar.',
+    // Ny räkning öppnas som en ruta (formuläret syns bara då)
+    action: { label: 'Ny räkning', run: () => openNewBill() },
     overline: 'Räkningar',
-    icon: 'bill',
+    icon: 'calendar',
 
     render(s) {
       if (!selected) selected = App.period.current();
@@ -119,15 +139,15 @@
 
       const top = `
         <div class="bill-top">
-          ${ui.field(payday ? 'Lönemånad' : 'Månad', `<input type="month" id="billMonth" value="${selected}">`)}
-          <p class="muted">${payday ? `<b>${rangeText}</b>. ` : ''}När du trycker på <b>Betala</b> skapas utgiften under Transaktioner, och kontot (och en eventuell skuld) uppdateras. En utgift i räkningens kategori med samma belopp i samma ${payday ? 'lönemånad' : 'månad'} räknas också som betalning.</p>
+          ${ui.field('Månad', `<input type="month" id="billMonth" value="${selected}">`)}
+          <p class="muted" title="När du trycker på Betala skapas utgiften under Transaktioner. En utgift i räkningens kategori med samma belopp i samma period räknas också som betalning.">${payday ? rangeText : ''}</p>
         </div>`;
 
       const stats = `<div class="grid-4">
-        ${ui.stat({ label: 'Räkningar', value: bills.length, accent: 'var(--dark)' })}
-        ${ui.stat({ label: bills.some(b => b.shared) ? 'Din del att betala' : 'Totalt att betala', value: fmt.money(total), accent: 'var(--rose)' })}
-        ${ui.stat({ label: 'Betalt', value: fmt.money(paid), accent: 'var(--caramel)' })}
-        ${ui.stat({ label: 'Kvar', value: fmt.money(total - paid), accent: 'var(--dark)' })}
+        ${ui.stat({ label: 'Räkningar', icon: 'receipt', value: bills.length, hint: 'Denna månad' })}
+        ${ui.stat({ label: bills.some(b => b.shared) ? 'Din del att betala' : 'Totalt att betala', icon: 'wallet', value: fmt.money0(total) })}
+        ${ui.stat({ label: 'Betalt', icon: 'check', value: fmt.money0(paid), bar: total > 0 ? paid / total : 0 })}
+        ${ui.stat({ label: 'Kvar att betala', icon: 'calendar', value: fmt.money0(total - paid) })}
       </div>`;
 
       // Räkningarna som enkla rader i två kolumner: att betala och betalda.
@@ -143,78 +163,63 @@
       const showNext = selected === App.period.current() && App.period.daysLeft(selected) <= 7;
       const nextBills = showNext ? calc.billsInRange(nr.start, nr.end).map(withShare).filter(b => !b.isPaid) : [];
       const recurring = b => b.recurrence !== 'once';
-      // Ett kort: datum, namn (med ↻ om den kommer tillbaka), belopp och Betala.
-      // Klick på kortet öppnar räkningen (eller betalningen när den är betald).
-      const billCard = b => {
+      // Tabell (bildens layout): flikarna Kommande / Betalda / Alla. Klick på namnet öppnar räkningen
+      // (eller betalningen när den är betald). Sista veckan i perioden kommer nästa periods räkningar med.
+      const statusOf = b => (b.isPaid ? ['Betald', 'paid'] : b.date < todayIso0 ? ['Försenad', 'late'] : ['Kommande', 'due']);
+      const row = b => {
         const d = parseISO(b.date);
-        const late = !b.isPaid && b.date < todayIso0;
+        const [label, cls] = statusOf(b);
         const open = b.isPaid ? `data-show="${b.tx.id}"` : b.auto ? 'data-debt="1"' : `data-edit="${b.id}" data-month="${b.month}"`;
-        const sub = b.isPaid ? `Betald ${fmt.dateShort(b.tx.date)}`
-          : late ? '<span class="bill-late">Försenad</span>'
-          : recurring(b) ? (b.debtId ? 'Avbetalning' : RECURRENCE[b.recurrence]) : (b.debtId ? 'Skuld' : 'En gång');
-        return `<article class="bill-card ${b.isPaid ? 'is-paid' : ''} ${late ? 'is-late' : ''}">
-          <button class="bill-card-open" ${open} aria-label="Öppna ${esc(b.name)}">
-            <span class="date-badge"><b>${d.getDate()}</b><small>${fmt.monthShort(d.getMonth())}</small></span>
-            <span class="bill-card-name"><b>${recurring(b) ? '<span class="bill-rec" title="Återkommande">↻</span>' : ''}${esc(b.name)}</b><small>${sub}</small></span>
-            <span class="amount">${fmt.money0(b.mine)}</span>
-          </button>
-          ${b.isPaid ? '' : `<button class="btn btn-small btn-primary" data-pay="${b.id}" data-date="${b.date}" data-month="${b.month}">Betala</button>`}
-        </article>`;
+        const kind = b.debtId ? (recurring(b) ? 'Avbetalning' : 'Skuld') : (RECURRENCE[b.recurrence] || '');
+        return `<tr class="bill-tr ${cls === 'late' ? 'is-late' : ''} ${b.isPaid ? 'is-paid' : ''}">
+          <td class="bill-td-date">${d.getDate()} ${fmt.monthShort(d.getMonth())} ${d.getFullYear()}</td>
+          <td><button class="bill-name-btn" ${open} aria-label="Öppna ${esc(b.name)}">
+            <span class="bill-ico">${ui.icon(b.debtId ? 'card' : 'receipt', 15)}</span>
+            <span class="bill-name-text"><b>${recurring(b) ? '<span class="bill-rec" title="Återkommande">↻</span>' : ''}${esc(b.name)}</b><small>${esc(kind)}${b.shared ? ` · hela ${fmt.money0(b.amount)}` : ''}</small></span>
+          </button></td>
+          <td class="bill-td-amount">${fmt.money0(b.mine)}</td>
+          <td><span class="status-badge is-${cls}">${label}</span></td>
+          <td class="bill-td-act">${b.isPaid ? '' : `<button class="btn btn-small btn-primary" data-pay="${b.id}" data-date="${b.date}" data-month="${b.month}">Betala</button>`}</td>
+        </tr>`;
       };
-      const column = (title, items, emptyText, extra = '') => `
-        <section class="bill-col">
-          <header class="bill-col-head">
-            <h3 class="card-title">${title}</h3>
-            <span class="bill-col-sum">${items.length ? fmt.money0(sum(items.map(b => b.mine))) : ''}</span>
-          </header>
-          ${items.length ? items.map(billCard).join('') : `<p class="muted bill-col-empty">${emptyText}</p>`}
-          ${extra}
-        </section>`;
-      const nextBlock = nextBills.length ? `
-          <p class="overline bill-next-head">${payday ? 'Nästa lönemånad' : 'Nästa månad'} · från ${fmt.dateShort(nr.start)}</p>
-          ${nextBills.map(billCard).join('')}` : '';
-      const list = `<div class="bill-cols">
-        ${column('Att betala', bills.filter(b => !b.isPaid), 'Allt är betalt.', nextBlock)}
-        ${column('Betalda', bills.filter(b => b.isPaid), 'Inget betalt ännu.')}
-      </div>
-      <p class="muted bill-legend"><span class="bill-rec">↻</span> kommer tillbaka varje månad eller år. Tryck på en räkning för att ändra eller ta bort den.</p>`;
+      const unpaid = bills.filter(b => !b.isPaid).concat(nextBills);
+      const paidList = bills.filter(b => b.isPaid);
+      const lists = { due: unpaid, paid: paidList, all: bills.concat(nextBills) };
+      const shown = lists[billTab] || unpaid;
+      const tabs = [['due', `Kommande (${unpaid.length})`], ['paid', 'Betalda'], ['all', 'Alla']];
+      const list = ui.card({
+        title: `<div class="filter-pills" role="tablist" aria-label="Visa">${tabs.map(([v, l]) => `<button type="button" class="filter-pill" data-billtab="${v}" aria-pressed="${billTab === v}">${l}</button>`).join('')}</div>`,
+        right: `<span>${fmt.money0(sum(shown.map(b => b.mine)))}</span>`,
+        body: shown.length ? `<div class="bill-table-wrap"><table class="bill-table">
+            <thead><tr><th>Förfallodatum</th><th>Räkning</th><th class="bill-th-amount">Belopp</th><th>Status</th><th></th></tr></thead>
+            <tbody>${shown.map(row).join('')}</tbody></table></div>
+            ${nextBills.length && billTab !== 'paid' ? `<p class="muted bill-legend">Sista veckan i månaden visas även nästa månads räkningar (från ${fmt.dateShort(nr.start)}).</p>` : ''}
+            <p class="muted bill-legend"><span class="bill-rec">↻</span> kommer tillbaka varje månad eller år. Tryck på en räkning för att ändra eller ta bort den.</p>`
+          : `<p class="muted bill-col-empty">${billTab === 'paid' ? 'Inget betalt ännu.' : 'Inga räkningar att betala.'}</p>`,
+      });
 
-      // Kalender över periodens dagar, måndag först. Första dagen och varje månadsskifte
-      // får månadens namn, så att det syns när perioden går över till nästa månad.
+      // Minikalender över periodens dagar (måndag först), med prick på dagar med räkningar
       const first = parseISO(r.start);
       const last = parseISO(r.end);
       const offset = (first.getDay() + 6) % 7;
       const todayIso = App.iso(today());
       let cells = '';
-      let count = 0;
-      for (let i = 0; i < offset; i++) cells += '<div class="bill-cell bill-cell-empty"></div>';
+      for (let i = 0; i < offset; i++) cells += '<span class="mcal-day is-empty"></span>';
       for (const d = new Date(first); d <= last; d.setDate(d.getDate() + 1)) {
         const date = App.iso(d);
         const items = bills.filter(b => b.date === date);
-        const label = count === 0 || d.getDate() === 1 ? `${d.getDate()} ${fmt.monthShort(d.getMonth())}` : d.getDate();
-        cells += `<div class="bill-cell ${date === todayIso ? 'bill-today' : ''}">
-          <span class="bill-daynum">${label}</span>
-          ${items.map(b => `<span class="bill-chip ${b.debtId ? 'bill-chip-dark' : ''} ${b.isPaid ? 'bill-chip-paid' : ''}" title="${esc(b.name)} – ${fmt.money(b.amount)}"><span class="bill-chip-text">${esc(b.name)} – ${fmt.money(b.amount)}</span></span>`).join('')}
-        </div>`;
-        count++;
+        const st = items.length ? (items.every(b => b.isPaid) ? 'paid' : items.some(b => !b.isPaid && b.date < todayIso) ? 'late' : 'due') : '';
+        const tip = items.map(b => `${b.name} ${fmt.money0(b.mine)}${b.isPaid ? ' (betald)' : ''}`).join(', ');
+        cells += `<span class="mcal-day ${date === todayIso ? 'is-today' : ''} ${st ? 'has-bill is-' + st : ''}" ${tip ? `title="${esc(tip)}"` : ''}>${d.getDate()}</span>`;
       }
-      const trailing = (7 - ((offset + count) % 7)) % 7;
-      for (let i = 0; i < trailing; i++) cells += '<div class="bill-cell bill-cell-empty"></div>';
-
       const calendar = ui.card({
-        overline: payday ? rangeText : fmt.month(selected), title: 'Räkningar & smart kalender',
-        body: `<div class="bill-cal">${WEEKDAYS.map(w => `<div class="bill-wd">${w}</div>`).join('')}${cells}</div>`,
+        title: `<span class="card-title-sans">${fmt.cap(fmt.month(selected))}</span>`,
+        right: payday ? `<span>${fmt.dateShort(r.start)} – ${fmt.dateShort(r.end)}</span>` : '',
+        body: `<div class="mcal">${WEEKDAYS.map(w => `<span class="mcal-wd">${w}</span>`).join('')}${cells}</div>
+          <div class="mcal-legend"><span><i class="is-due"></i>Kommande</span><span><i class="is-paid"></i>Betald</span><span><i class="is-late"></i>Försenad</span></div>`,
       });
 
-      const add = ui.card({
-        overline: 'Schema', title: 'Lägg till räkning',
-        body: `<form id="billForm" class="form-stack">
-          ${billFields(s, { dueDate: todayIso >= r.start && todayIso <= r.end ? todayIso : r.start })}
-          <button class="btn btn-primary btn-block" type="submit">Lägg till i kalendern</button>
-        </form>`,
-      });
-
-      return `${top}${stats}${list}<div class="grid-2-1 bill-grid">${calendar}${add}</div>`;
+      return `${top}${stats}<div class="grid-2-1 bill-grid">${list}${calendar}</div>`;
     },
 
     mount(root) {
@@ -225,6 +230,7 @@
       root.addEventListener('click', async e => {
         const btn = e.target.closest('button');
         if (!btn) return;
+        if (btn.dataset.billtab) { billTab = btn.dataset.billtab; App.render(); return; }
         // Räkningar från skulder (id "debt:…") finns inte i listan över egna räkningar
         const find = id => App.state.bills.find(b => b.id === id)
           || calc.debtBillsForMonth(btn.dataset.month || '').find(b => b.id === id);
@@ -277,13 +283,7 @@
         }
       });
 
-      wireBillShare(root.querySelector('#billForm'));
-      root.querySelector('#billForm').addEventListener('submit', e => {
-        e.preventDefault();
-        const b = readBill(new FormData(e.target));
-        if (!b.name || !b.dueDate) return;
-        App.update(s => { s.bills.push({ id: uid(), ...b }); });
-      });
+
     },
   });
 

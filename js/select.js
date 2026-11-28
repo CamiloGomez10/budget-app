@@ -21,7 +21,13 @@
     const c = select._csel;
     if (!c) return;
     const opt = select.options[desc.selectedIndex.get.call(select)];
-    c.btn.innerHTML = `<span class="csel-text">${esc(opt ? opt.textContent : '')}</span>${CHEVRON}`;
+    // Ikonläge (data-icon): bara en rund ikon; när något annat än första valet ("Alla …") är valt visas valet bredvid
+    if (select.dataset.icon && typeof App !== 'undefined') {
+      const on = desc.selectedIndex.get.call(select) > 0;
+      c.wrap.classList.toggle('is-filtered', on);
+      c.btn.innerHTML = `${App.ui.icon(select.dataset.icon, 15)}${on ? `<span class="csel-text">${esc(opt.textContent)}</span>` : ''}`;
+      c.btn.title = on ? opt.textContent : labelFor(select);
+    } else c.btn.innerHTML = `<span class="csel-text">${esc(opt ? opt.textContent : '')}</span>${CHEVRON}`;
     c.btn.disabled = select.disabled;
     if (open && open.select === select) build();
   }
@@ -29,7 +35,7 @@
   function enhance(select) {
     if (select._csel || select.multiple || select.size > 1) return;
     const wrap = document.createElement('span');
-    wrap.className = 'csel' + (select.closest('.select-pill') ? ' csel-pill' : '');
+    wrap.className = 'csel' + (select.closest('.select-pill') ? ' csel-pill' : '') + (select.dataset.icon ? ' csel-iconic' : '');
     select.parentNode.insertBefore(wrap, select);
     wrap.appendChild(select);
     const btn = document.createElement('button');
@@ -105,7 +111,7 @@
     const below = window.innerHeight - r.bottom - 12;
     const above = r.top - 12;
     const up = below < 180 && above > below;
-    pop.style.minWidth = `${r.width}px`;
+    pop.style.minWidth = `${Math.max(r.width, select.dataset.icon ? 200 : 0)}px`;
     pop.style.maxHeight = `${Math.max(120, Math.min(320, up ? above : below))}px`;
     const left = Math.min(r.left, window.innerWidth - pop.offsetWidth - 8);
     pop.style.left = `${Math.max(8, left)}px`;

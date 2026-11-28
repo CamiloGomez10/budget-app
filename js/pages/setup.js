@@ -8,7 +8,7 @@
 
   // Förklaring av budgetmånaden med användarens egna datum
   function periodHelp() {
-    const base = 'Med lönemånad heter perioden efter månaden den slutar i. Infaller lönedagen på en helg eller röd dag (t.ex. julafton eller midsommarafton) börjar perioden bankdagen innan.';
+    const base = 'När månaden börjar på lönedagen heter den efter månaden den slutar i. Infaller lönedagen på en helg eller röd dag (t.ex. julafton eller midsommarafton) börjar perioden bankdagen innan.';
     if (!App.period.isPayday()) return base;
     const cur = App.period.current();
     const keys = [App.addMonths(cur, -1), cur, App.addMonths(cur, 1)];
@@ -159,10 +159,13 @@
     if (dlg.open === false) dlg.showModal();
   }
 
+  let section = 'allmant'; // vald sektion i Inställningar
   App.page({
     id: 'installningar',
     title: 'Inställningar',
     overline: 'Inställningar',
+    subtitle: 'Anpassa appen efter dina behov.',
+    action: false, // ingen "Ny transaktion" här
     icon: 'cog',
 
     render(s) {
@@ -171,9 +174,9 @@
       const foundation = ui.card({
         overline: 'Grundinställningar', title: 'Budgetens grund',
         body: `<form class="form-stack" id="setForm">
-            ${ui.field('Budgetmånad', `<select name="periodMode">
-              <option value="calendar" ${s.settings.period?.mode !== 'payday' ? 'selected' : ''}>Kalendermånad (1:a till sista)</option>
-              <option value="payday" ${s.settings.period?.mode === 'payday' ? 'selected' : ''}>Lönemånad (lönedag till dagen före nästa)</option>
+            ${ui.field('Månaden räknas', `<select name="periodMode">
+              <option value="calendar" ${s.settings.period?.mode !== 'payday' ? 'selected' : ''}>Från den 1:a till sista dagen</option>
+              <option value="payday" ${s.settings.period?.mode === 'payday' ? 'selected' : ''}>Från lönedag till dagen före nästa lönedag</option>
             </select>`)}
             ${ui.field('Lönedag', `<input type="number" name="payday" min="1" max="28" value="${esc(s.settings.period?.payday || 25)}">`)}
             <p class="muted">${periodHelp()}</p>
@@ -221,11 +224,26 @@
           <p class="set-error" id="restoreError" role="alert"></p>`,
       });
 
-      return `<div class="grid-2">${foundation}${parentsCard}</div>${categories}${backup}`;
+      // Sektioner med meny till vänster (bildens layout). Alla renderas, bara den valda visas.
+      const sections = [
+        ['allmant', 'Allmänt', 'cog', foundation],
+        ['kategorier', 'Kategorier', 'bars', categories],
+        ['huvudkategorier', 'Huvudkategorier', 'chart', parentsCard],
+        ['data', 'Data & säkerhetskopiering', 'backup', backup],
+      ];
+      return `<div class="set-layout">
+        <nav class="set-nav" aria-label="Inställningar">${sections.map(([id, label, ic]) => `<button type="button" class="set-nav-btn" data-section="${id}" aria-pressed="${section === id}">${ui.icon(ic, 15)}<span>${label}</span></button>`).join('')}</nav>
+        <div class="set-panels">${sections.map(([id, , , html]) => `<div class="set-panel" data-panel="${id}" ${section === id ? '' : 'hidden'}>${html}</div>`).join('')}</div>
+      </div>`;
     },
 
     mount(root) {
       saved = false;
+      root.querySelectorAll('.set-nav-btn').forEach(b => b.addEventListener('click', () => {
+        section = b.dataset.section;
+        root.querySelectorAll('.set-nav-btn').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        root.querySelectorAll('.set-panel').forEach(pn => { pn.hidden = pn.dataset.panel !== section; });
+      }));
 
       root.querySelector('#setBackup').addEventListener('click', () => {
         const payload = { app: 'budget', exportedAt: new Date().toISOString(), mode: App.mode, data: App.state };

@@ -110,11 +110,30 @@
       : { ...base, dueDate: '', installment: n('installment'), extra: n('extra'), payDay: Math.min(31, Math.max(1, n('payDay') || 1)), apr: f.get('apr') === '' ? '' : n('apr') };
   };
 
+  // En kategori kan bara betala av en skuld åt gången
+  const claim = (s, id, cats) => s.debts.forEach(x => { if (x.id !== id) x.categories = (x.categories || []).filter(c => !cats.includes(c)); });
+
+  // Ny skuld i en ruta (formuläret syns bara då)
+  function openNewDebt() {
+    App.formDialog({
+      overline: 'Skuld', title: 'Ny skuld', submit: 'Lägg till skuld', body: debtFields(App.state, {}),
+      onSubmit(f) {
+        const d = readDebt(f);
+        App.update(s => { const id = uid(); d.lenderId = lenderFrom(s, f); claim(s, id, d.categories); s.debts.push({ id, ...d, adjust: 0 }); });
+      },
+    });
+    const form = document.querySelector('#dialog form');
+    wireLender(form);
+    wireType(form);
+  }
+
   App.page({
     id: 'skulder',
     group: 'mal',
     tab: 'Skulder',
     title: 'Skuldavbetalning',
+    subtitle: 'Sparmål och skulder – följ din progress.',
+    action: { label: 'Ny skuld', run: () => openNewDebt() }, // formuläret visas bara i rutan
     icon: 'coins',
 
     render(s) {
@@ -204,18 +223,12 @@
         </article>`;
       }).join('') : ui.card({ body: ui.empty('Inga skulder', 'Lägg till en skuld för att följa avbetalningen.') });
 
-      const add = ui.card({
-        overline: 'Skapa', title: 'Lägg till skuld',
-        body: `<form id="debtForm" class="form-stack">${debtFields(s, {})}<button class="btn btn-primary btn-block" type="submit">Lägg till skuld</button></form>`,
-      });
-
       return `${summary}${lenderCard}${strategy}
-        <div class="grid-2-1">
+        <div>
           <div class="debt-list">
             <div class="debt-list-head"><p class="overline">Rekommenderad ordning</p><span class="muted">${active} aktiva</span></div>
             ${cards}
           </div>
-          ${add}
         </div>`;
     },
 
@@ -228,10 +241,7 @@
         category: (d.categories || [])[0] || debtCategories(App.state)[0]?.name || App.state.categories[0]?.name,
         debtId: d.id, title: d.name,
       });
-      const claim = (s, id, cats) => s.debts.forEach(x => { if (x.id !== id) x.categories = (x.categories || []).filter(c => !cats.includes(c)); });
 
-      wireLender(root.querySelector('#debtForm'));
-      wireType(root.querySelector('#debtForm'));
 
       root.addEventListener('click', async e => {
         const lb = e.target.closest('[data-lender-edit], [data-lender-del]');
@@ -282,12 +292,6 @@
         }
       });
 
-      root.querySelector('#debtForm').addEventListener('submit', e => {
-        e.preventDefault();
-        const f = new FormData(e.target);
-        const d = readDebt(f);
-        App.update(s => { const id = uid(); d.lenderId = lenderFrom(s, f); claim(s, id, d.categories); s.debts.push({ id, ...d, adjust: 0 }); });
-      });
     },
   });
 })();

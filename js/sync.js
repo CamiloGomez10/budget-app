@@ -68,6 +68,12 @@
     if (!box) return;
     const [label, text] = LABELS[status] || LABELS.signedout;
     box.dataset.status = status;
+    const av = document.getElementById('avatarBtn');
+    if (av) {
+      av.dataset.status = status;
+      av.textContent = user?.email ? user.email[0].toUpperCase() : '·';
+      av.title = `${user?.email || 'Inte inloggad'} · ${label}`;
+    }
     box.querySelector('.local-title').textContent = 'Molnsynk';
     box.querySelector('.sync-text').textContent = text;
     box.querySelector('.local-status').textContent = `● ${label}`;
@@ -320,6 +326,7 @@
     client.auth.onAuthStateChange((event, session) => {
       const prev = user;
       user = session?.user || null;
+      setStatus(status); // uppdaterar kontorundeln med initialen
       if (!user) {
         setStatus('signedout');
         if (!loggingOut) gate.show();
