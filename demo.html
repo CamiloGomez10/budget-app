@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#3b251d">
+  <meta name="robots" content="noindex">
+  <script>
+  // DEMO: all data sparas under prefixet "demo:" i webbläsaren, så att demon aldrig rör
+  // den riktiga budgetens lokala data (samma webbadress) och inget skickas till molnet.
+  (() => {
+    const real = window.localStorage, P = 'demo:';
+    const keys = () => { const out = []; for (let i = 0; i < real.length; i++) { const k = real.key(i); if (k && k.startsWith(P)) out.push(k.slice(P.length)); } return out; };
+    const fake = {
+      getItem: k => real.getItem(P + k),
+      setItem: (k, v) => real.setItem(P + k, String(v)),
+      removeItem: k => real.removeItem(P + k),
+      clear: () => keys().forEach(k => real.removeItem(P + k)),
+      key: i => keys()[i] ?? null,
+      get length() { return keys().length; },
+    };
+    Object.defineProperty(window, 'localStorage', { configurable: true, get: () => fake });
+  })();
+  </script>
+  <title>Budget – demo</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="css/pages-a.css">
+  <link rel="stylesheet" href="css/pages-b.css">
+  <link rel="stylesheet" href="css/pages-c.css">
+</head>
+<body class="auth-wait">
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="brand-mark">B.</span>
+        <span class="brand-name">Budget</span>
+      </div>
+      <nav class="nav" id="nav" aria-label="Huvudmeny"></nav>
+      <div class="local-box" id="syncBox">
+        <p class="local-title">Lokalt först</p>
+        <p class="sync-text">Logga in så sparas allt automatiskt i molnet.</p>
+        <p class="local-status" aria-live="polite">● Inte inloggad</p>
+        <button type="button" class="sync-btn">Logga in</button>
+      </div>
+      <p class="app-version" id="appVersion"></p>
+    </aside>
+    <div class="scrim" id="scrim"></div>
+
+    <div class="content">
+      <header class="topbar">
+        <button class="menu-btn" id="menuBtn" aria-label="Öppna meny" aria-controls="sidebar" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+        <span class="brand-name">Budget</span>
+      </header>
+      <main id="page" class="page"></main>
+    </div>
+  </div>
+  <dialog id="dialog" class="dialog"></dialog>
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+
+  <script>
+  // DEMO: påhittad data. Datumen flyttas fram så att datan alltid gäller den aktuella lönemånaden.
+  window.__SEED = {"version":2,"settings":{"period":{"mode":"payday","payday":25},"split":{"needs":50,"wants":30,"future":20},"sharing":{"partner":"Sambo","categories":["Hyra","Mat"]}},"categories":[{"name":"Hyra","parent":"Fasta kostnader","group":"needs","color":"#9a4a22"},{"name":"Mat","parent":"Fasta kostnader","group":"needs","color":"#00897a"},{"name":"Buffertsparande","parent":"Sparande","group":"future","color":"#d08a1c"},{"name":"Fondsparande","parent":"Sparande","group":"future","color":"#6b5ab2"},{"name":"Nöje","parent":"Rörliga utgifter","group":"wants","color":"#c4507c"},{"name":"Avbetalningar","parent":"Rörliga utgifter","group":"needs","color":"#3f7fc4","debt":true},{"name":"Kläder","parent":"Rörliga utgifter","group":"wants","color":"#7a4a8a"}],"parents":["Sparande","Fasta kostnader","Rörliga utgifter"],"parentTypes":{"Sparande":"saving","Fasta kostnader":"fixed","Rörliga utgifter":"variable"},"incomeLabel":"Inkomster","typesV":1,"incomeCategories":[{"name":"Lön"},{"name":"Övrig inkomst"}],"budgets":{"2026-12":{"Lön":28500,"Hyra":7400,"Mat":3000,"Nöje":2000,"Fondsparande":3000,"Buffertsparande":1500,"Kläder":800}},"sharedTotals":{"2026-12":{"Hyra":13900,"Mat":6000}},"transactions":[{"id":"x1","date":"2026-11-25","type":"income","category":"Lön","title":"Lön","accountId":"main","amount":28500},{"id":"x2","date":"2026-11-26","type":"expense","category":"Hyra","title":"Hyra","accountId":"main","amount":7400,"total":13900},{"id":"x3","date":"2026-11-26","type":"expense","category":"Mat","title":"ICA","accountId":"main","amount":640},{"id":"x4","date":"2026-11-26","type":"expense","category":"Fondsparande","title":"Månadssparande","accountId":"main","amount":3000},{"id":"x5","date":"2026-11-26","type":"expense","category":"Avbetalningar","title":"Walley","accountId":"main","amount":500,"debtId":"d2"},{"id":"x6","date":"2026-11-10","type":"expense","category":"Avbetalningar","title":"Klarna","accountId":"main","amount":500,"debtId":"d1"},{"id":"x7","date":"2026-11-02","type":"expense","category":"Nöje","title":"Bio","accountId":"main","amount":300},{"id":"x8","date":"2026-10-27","type":"expense","category":"Hyra","title":"Hyra","accountId":"main","amount":7400,"total":13900},{"id":"x9","date":"2026-10-25","type":"income","category":"Lön","title":"Lön","accountId":"main","amount":28500},{"id":"x10","date":"2026-10-28","type":"expense","category":"Fondsparande","title":"Månadssparande","accountId":"main","amount":3000},{"id":"x11","date":"2026-10-28","type":"expense","category":"Buffertsparande","title":"Till buffert","accountId":"main","amount":1500,"goalId":"g1"},{"id":"x12","date":"2026-10-05","type":"expense","category":"Mat","title":"ICA","accountId":"main","amount":980},{"id":"x13","date":"2026-10-15","type":"expense","category":"Nöje","title":"Spotify","accountId":"main","amount":129,"recurring":true},{"id":"x14","date":"2026-11-15","type":"expense","category":"Nöje","title":"Spotify","accountId":"main","amount":129,"recurring":true}],"accounts":[{"id":"main","name":"Lönekonto","type":"checking","startBalance":12000,"categories":[],"archived":false},{"id":"spar","name":"Sparkonto","type":"savings","startBalance":8000,"categories":["Buffertsparande"],"archived":false},{"id":"isk","name":"ISK","type":"investment","startBalance":20000,"categories":["Fondsparande"],"archived":false,"valuations":[{"date":"2026-11-20","value":24300}]}],"bills":[{"id":"b1","name":"Hyra","amount":13900,"dueDate":"2026-09-27","recurrence":"monthly","category":"Hyra","accountId":"main","mine":7400},{"id":"b2","name":"Mobil","amount":299,"dueDate":"2026-09-28","recurrence":"monthly","category":"Nöje","accountId":"main"}],"goals":[{"id":"g1","name":"Buffert","target":30000,"startAmount":8000,"categories":["Buffertsparande"],"date":"","accountId":"spar","notes":""}],"debts":[{"id":"d1","type":"installment","name":"Soffa","lenderId":"klarna","original":4000,"adjust":0,"categories":[],"apr":"","installment":500,"extra":0,"payDay":10,"notes":""},{"id":"d3","type":"invoice","name":"Jacka","lenderId":"klarna","original":1299,"adjust":0,"categories":[],"dueDate":"2026-12-18","installment":0,"extra":0,"payDay":"","apr":"","notes":""},{"id":"d2","type":"installment","name":"Hörlurar","lenderId":"walley","original":2000,"adjust":0,"categories":[],"apr":"","installment":500,"extra":0,"payDay":12,"notes":""}],"lenders":[{"id":"klarna","name":"Klarna"},{"id":"walley","name":"Walley"}],"strategy":"snowball"};
+  (() => {
+    const BASE = '2026-12'; // lönemånaden som datan är skriven för
+    const now = new Date();
+    const cur = new Date(now.getFullYear(), now.getMonth() + (now.getDate() >= 25 ? 1 : 0), 1);
+    const n = (cur.getFullYear() - Number(BASE.slice(0, 4))) * 12 + (cur.getMonth() + 1 - Number(BASE.slice(5)));
+    const pad = v => String(v).padStart(2, '0');
+    const shiftKey = k => { const d = new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)) - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+    const shiftDate = iso => {
+      if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+      const k = shiftKey(iso.slice(0, 7));
+      const last = new Date(Number(k.slice(0, 4)), Number(k.slice(5)), 0).getDate();
+      return `${k}-${pad(Math.min(Number(iso.slice(8)), last))}`;
+    };
+    const s = window.__SEED;
+    const rekey = o => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [shiftKey(k), v]));
+    s.budgets = rekey(s.budgets); s.sharedTotals = rekey(s.sharedTotals);
+    s.transactions.forEach(t => { t.date = shiftDate(t.date); });
+    s.bills.forEach(b => { b.dueDate = shiftDate(b.dueDate); });
+    s.debts.forEach(d => { if (d.dueDate) d.dueDate = shiftDate(d.dueDate); });
+    s.goals.forEach(g => { if (g.date) g.date = shiftDate(g.date); });
+    s.accounts.forEach(a => (a.valuations || []).forEach(v => { v.date = shiftDate(v.date); }));
+  })();
+  const resetDemo = () => { localStorage.clear(); localStorage.setItem('budget-personal-v2', JSON.stringify(window.__SEED)); };
+  if (!localStorage.getItem('budget-personal-v2')) resetDemo();
+  document.addEventListener('DOMContentLoaded', () => {
+    const bar = document.createElement('div');
+    bar.className = 'demo-bar';
+    bar.style.cssText = 'position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:100;background:#2b211c;color:#fff;font:600 12px Inter,sans-serif;padding:8px 8px 8px 14px;border-radius:999px;display:flex;gap:10px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.25);white-space:nowrap';
+    bar.innerHTML = 'DEMO · påhittad data <button style="border:0;border-radius:99px;padding:5px 11px;font:inherit;cursor:pointer;background:#fff;color:#2b211c">Börja om</button>';
+    bar.querySelector('button').onclick = () => { resetDemo(); location.reload(); };
+    document.body.appendChild(bar);
+  });
+  </script>
+  <script src="js/version.js"></script>
+  <script src="js/select.js"></script>
+  <script src="js/monthpicker.js"></script>
+  <script src="js/datepicker.js"></script>
+  <script src="js/stepper.js"></script>
+  <script src="js/calcinput.js"></script>
+  <script>
+  // DEMO: låtsasinloggning och låtsasmoln i minnet – inget skickas någonstans
+  window.__auth = { cb: null, upserts: 0, session: { user: { id: 'local-test', email: 'demo@example.com' } } };
+  window.supabase = { createClient: () => ({
+    auth: {
+      onAuthStateChange(cb) { __auth.cb = cb; setTimeout(() => cb('INITIAL_SESSION', __auth.session), 0); return { data: { subscription: { unsubscribe() {} } } }; },
+      async signInWithPassword() { setTimeout(() => __auth.cb('SIGNED_IN', __auth.session), 0); return { error: null }; },
+      async signOut() { setTimeout(() => __auth.cb('SIGNED_OUT', null), 0); return { error: null }; },
+      async signUp() { setTimeout(() => __auth.cb('SIGNED_IN', __auth.session), 0); return { data: { session: __auth.session, user: __auth.session.user }, error: null }; },
+      async resetPasswordForEmail() { return { error: null }; },
+      async updateUser() { return { error: null }; },
+    },
+    // Låtsasmoln: en rad i minnet med samma regler som Supabase (update ... eq updated_at)
+    from: () => {
+      const C = window.__cloud || (window.__cloud = { row: null, log: [] });
+      const clone = v => JSON.parse(JSON.stringify(v));
+      const sameTime = (a, b) => a && b && new Date(a).getTime() === new Date(b).getTime();
+      return {
+        insert(obj) { return { select: async () => {
+          if (C.row) { C.log.push('insert-konflikt'); return { data: null, error: { code: '23505', message: 'duplicate' } }; }
+          C.row = clone(obj); C.log.push('insert'); return { data: [{ user_id: obj.user_id }], error: null }; } }; },
+        update(obj) { const conds = []; const q = {
+          eq(col, val) { conds.push([col, val]); return q; },
+          async select() {
+            const ok = C.row && conds.every(([c, v]) => c === 'updated_at' ? sameTime(C.row.updated_at, v) : true);
+            if (!ok) { C.log.push('update-konflikt'); return { data: [], error: null }; }
+            Object.assign(C.row, clone(obj)); C.log.push('update'); return { data: [{ user_id: C.row.user_id }], error: null };
+          } }; return q; },
+        upsert: async (obj) => { C.row = clone(obj); return { error: null }; },
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: C.row ? { data: clone(C.row.data), updated_at: C.row.updated_at } : null, error: null }) }) }),
+      };
+    },
+  }) };
+  </script>
+  <script src="js/core.js"></script>
+  <script src="js/sync.js"></script>
+  <!-- Sidorna registreras i menyordning (sidor med samma grupp blir flikar) -->
+  <script src="js/pages/dashboard.js"></script>
+  <script src="js/pages/reports.js"></script>
+  <script src="js/pages/transactions.js"></script>
+  <script src="js/pages/monthly.js"></script>
+  <script src="js/pages/annual.js"></script>
+  <script src="js/pages/bills.js"></script>
+  <script src="js/pages/savings.js"></script>
+  <script src="js/pages/debts.js"></script>
+  <script src="js/pages/accounts.js"></script>
+  <script src="js/pages/setup.js"></script>
+  <script>App.start(); App.sync.init();</script>
+</body>
+</html>

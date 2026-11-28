@@ -36,3 +36,14 @@ Tryck *Anslut*, logga in med ditt budgetkonto och tryck *Godkänn*. Din vän gö
 samma sak i sin Claude med sitt eget budgetkonto.
 
 Ändringar som Claude gör syns i appen nästa gång den synkar (när du öppnar den).
+
+## Demo
+
+`demo.html` är en publik demo med påhittad data:
+https://camilogomez10.github.io/budget-app/demo.html
+
+- Den loggar in automatiskt med en låtsasinloggning och pratar aldrig med Supabase.
+- All data sparas under prefixet `demo:` i besökarens webbläsare, så den blandas aldrig ihop med den riktiga budgeten.
+- Datumen flyttas fram till den aktuella lönemånaden, och knappen "Börja om" återställer datan.
+- Lägg till nya skript i `demo.html` också när du lägger till dem i `index.html`.
+
