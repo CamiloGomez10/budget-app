@@ -261,7 +261,7 @@ const App = (() => {
   // Räknas inte som en ändring, så inget skickas till molnet.
   function clearLocal() {
     try {
-      [...Object.values(KEYS), 'budget-sync', 'budget-personal-before-sync'].forEach(k => localStorage.removeItem(k));
+      [...Object.values(KEYS), 'budget-sync', 'budget-sync-base', 'budget-personal-before-sync'].forEach(k => localStorage.removeItem(k));
     } catch (e) { /* ignorera */ }
     state = emptyState();
     render();
@@ -1400,7 +1400,7 @@ const App = (() => {
   }
 
   return {
-    page, start, update, save, render, replaceState, resetAll, clearLocal, onChange, applyRemote, readPersonal,
+    page, start, update, save, render, replaceState, resetAll, clearLocal, onChange, applyRemote, readPersonal, migrate,
     get state() { return state; },
     get mode() { return mode; },
     get storageKeys() { return KEYS; },

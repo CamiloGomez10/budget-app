@@ -21,6 +21,36 @@
   const meta = () => { try { return JSON.parse(localStorage.getItem(META)) || {}; } catch (e) { return {}; } };
   const setMeta = patch => { try { localStorage.setItem(META, JSON.stringify({ ...meta(), ...patch })); } catch (e) { /* ignorera */ } };
 
+  // ---------- Sammanslagning ----------
+  // "Basen" är datan som den senast såg ut i molnet när den här enheten synkade. Har både
+  // enheten och någon annan (t.ex. Claude-kopplingen) ändrat sedan dess slås ändringarna ihop:
+  // det enheten ändrat vinner, allt annat tas från molnet. Inget skrivs över i onödan.
+  const BASE = 'budget-sync-base';
+  const readBase = () => { try { return JSON.parse(localStorage.getItem(BASE)); } catch (e) { return null; } };
+  const writeBase = d => { try { localStorage.setItem(BASE, JSON.stringify(d)); } catch (e) { /* ignorera */ } };
+  const LISTS = ['transactions', 'bills', 'goals', 'debts', 'accounts', 'lenders'];
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function mergeList(base, local, remote) {
+    const baseById = new Map(base.map(x => [x.id, x]));
+    const localIds = new Set(local.map(x => x.id));
+    const out = new Map(remote.map(x => [x.id, x]));
+    for (const x of local) { const b = baseById.get(x.id); if (!b || !same(b, x)) out.set(x.id, x); } // ny eller ändrad här
+    for (const b of base) if (!localIds.has(b.id)) out.delete(b.id); // borttagen här
+    return [...out.values()];
+  }
+  function merge(base, local, remote) {
+    base = base || {};
+    const out = { ...remote };
+    for (const k of new Set([...Object.keys(local), ...Object.keys(remote)])) {
+      if (LISTS.includes(k) && Array.isArray(local[k])) out[k] = mergeList(Array.isArray(base[k]) ? base[k] : [], local[k], Array.isArray(remote[k]) ? remote[k] : []);
+      else if (k in local && !same(local[k], base[k])) out[k] = local[k];
+    }
+    if (Array.isArray(out.transactions)) out.transactions.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    return out;
+  }
+  const migrated = d => App.migrate(JSON.parse(JSON.stringify(d))) || d;
+  App.syncMerge = merge; // för test
+
   const LABELS = {
     unavailable: ['Sparat lokalt', 'Molnsynken kunde inte laddas.'],
     signedout: ['Inte inloggad', 'Logga in så sparas allt automatiskt i molnet.'],
@@ -67,19 +97,40 @@
     setStatus(navigator.onLine ? 'error' : 'offline', error?.message || String(error));
   }
 
+  // Skickar upp den lokala datan, men bara om molnet inte ändrats sedan senaste synken.
+  // Har någon annan ändrat (t.ex. Claude) hämtas den versionen och slås ihop först.
   function push() {
     return exclusive(async () => {
       if (!user) return;
-      const data = App.readPersonal();
+      let data = App.readPersonal();
       if (!data) { setMeta({ dirty: false }); setStatus('synced'); return; }
       setStatus('syncing');
-      const updated_at = new Date().toISOString();
-      const { error } = await client.from(TABLE).upsert({ user_id: user.id, data, updated_at });
-      if (error) return failed(error);
-      // Bara klart om inget nytt ändrats medan vi skickade
-      if (JSON.stringify(App.readPersonal()) === JSON.stringify(data)) setMeta({ dirty: false, remoteAt: updated_at });
-      else rerun = true;
-      setStatus('synced');
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const expected = meta().remoteAt;
+        const updated_at = new Date().toISOString();
+        const res = expected
+          ? await client.from(TABLE).update({ data, updated_at }).eq('user_id', user.id).eq('updated_at', expected).select('user_id')
+          : await client.from(TABLE).insert({ user_id: user.id, data, updated_at }).select('user_id');
+        if (res.error && res.error.code !== '23505') return failed(res.error);
+        if (!res.error && res.data && res.data.length) {
+          writeBase(data);
+          // Bara klart om inget nytt ändrats medan vi skickade
+          if (same(App.readPersonal(), data)) setMeta({ dirty: false, remoteAt: updated_at });
+          else { setMeta({ remoteAt: updated_at }); rerun = true; }
+          setStatus('synced');
+          return;
+        }
+        // Molnet har ändrats av någon annan: hämta, slå ihop och försök igen
+        const { data: row, error } = await client.from(TABLE).select('data, updated_at').eq('user_id', user.id).maybeSingle();
+        if (error) return failed(error);
+        if (!row) { setMeta({ remoteAt: null }); continue; }
+        const remote = migrated(row.data);
+        App.applyRemote(merge(readBase(), App.readPersonal(), remote));
+        writeBase(remote);
+        data = App.readPersonal();
+        setMeta({ remoteAt: new Date(row.updated_at).toISOString() });
+      }
+      failed(new Error('Budgeten ändrades samtidigt på annat håll. Försöker igen.'));
     });
   }
 
@@ -99,13 +150,24 @@
       const remoteAt = new Date(row.updated_at).toISOString();
       if (m.dirty && m.remoteAt === remoteAt) { rerun = true; return; } // bara lokala ändringar
       if (m.remoteAt !== remoteAt || App.mode !== 'personal') {
-        // Molnet har nyare data. Spara undan den lokala datan om den aldrig synkats eller har osynkade ändringar.
         const local = App.readPersonal();
+        // Molnet har nyare data. Spara undan den lokala datan om den aldrig synkats eller har osynkade ändringar.
         if (local && (m.dirty || !m.remoteAt)) {
           try { localStorage.setItem('budget-personal-before-sync', JSON.stringify(local)); } catch (e) { /* ignorera */ }
         }
+        const remote = migrated(row.data);
+        if (local && m.dirty && m.remoteAt && App.mode === 'personal') {
+          // Både här och i molnet har det ändrats: slå ihop och skicka upp resultatet
+          App.applyRemote(merge(readBase(), local, remote));
+          writeBase(remote);
+          setMeta({ dirty: true, remoteAt });
+          rerun = true;
+          setStatus('pending');
+          return;
+        }
         App.applyRemote(row.data);
-      }
+        writeBase(remote);
+      } else if (!readBase()) writeBase(App.readPersonal());
       setMeta({ dirty: false, remoteAt });
       setStatus('synced');
     });

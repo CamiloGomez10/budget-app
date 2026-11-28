@@ -23,15 +23,18 @@ const MAX_ROWS = 100;
 type Tx = {
   id: string; date: string; type: "income" | "expense" | "transfer"; category: string; title?: string;
   accountId?: string; toAccountId?: string; goalId?: string | null; debtId?: string | null;
-  billId?: string; billMonth?: string; amount: number; recurring?: boolean; total?: number;
+  billId?: string; billMonth?: string; amount: number; recurring?: boolean; total?: number; calc?: string;
 };
 
 type Valuation = { date: string; value: number };
 type Account = { id: string; name: string; type: string; startBalance?: number; categories?: string[]; archived?: boolean; valuations?: Valuation[] };
 type Category = { name: string; parent?: string; group?: string; debt?: boolean; color?: string };
 type Goal = { id: string; name: string; target: number; startAmount?: number; categories?: string[]; date?: string };
-type Debt = { id: string; name: string; lenderId?: string; original?: number; adjust?: number; categories?: string[] };
-type Bill = { id: string; name: string; amount: number; dueDate: string; recurrence: string; category?: string };
+type Debt = {
+  id: string; name: string; lenderId?: string; original?: number; adjust?: number; categories?: string[];
+  type?: string; dueDate?: string; payDay?: number | string; installment?: number; extra?: number;
+};
+type Bill = { id: string; name: string; amount: number; dueDate: string; recurrence: string; category?: string; debtId?: string; mine?: number };
 type State = {
   transactions: Tx[]; accounts: Account[]; categories: Category[]; incomeCategories: Category[];
   parents?: string[]; goals: Goal[]; debts: Debt[]; bills: Bill[];
@@ -217,10 +220,36 @@ function makeCalc(state: State) {
       if (dueKey > key && b.recurrence !== "once") return [];
       const day = Math.min(due.getDate(), daysInMonth(key));
       const date = nextBankDay(`${key}-${pad2(day)}`);
-      return [{ name: b.name, amount: b.amount, date, paid: !!billTx(b, key, date) }];
+      // Delad räkning: användarens del (räkningens egen del eller budgetens fördelning)
+      const mine = isShared(state, b.category || "") ? (b.mine != null ? b.mine : splitShare(b.amount, shareRatio(period.keyOf(date), b.category || "")).mine) : null;
+      return [{ name: b.name, amount: b.amount, ...(mine != null ? { my_share: mine } : {}), date, paid: !!billTx(b, key, date) }];
+    }).concat(debtBillsForMonth(key));
+  }
+  // Räkningar som skulderna skapar själva (samma som calc.debtBillsForMonth i appen):
+  // betala-inom-30-dagar på förfallodagen, avbetalning varje månad på betalningsdagen.
+  const debtLabel = (d: Debt) => { const l = (state.lenders || []).find((x) => x.id === d.lenderId); return l ? `${l.name} · ${d.name}` : d.name; };
+  function debtBillsForMonth(key: string) {
+    const manual = new Set((state.bills || []).map((b) => b.debtId).filter(Boolean));
+    const now = iso(today);
+    return debts().filter((d) => !manual.has(d.id)).flatMap((d) => {
+      const txs = state.transactions.filter((t) => debtOf(t)?.id === d.id).sort((a, b) => b.date.localeCompare(a.date));
+      if ((d.type || "invoice") === "invoice") {
+        if (!d.dueDate || d.dueDate.slice(0, 7) !== key) return [];
+        const paid = d.balance <= 0;
+        if (paid && !txs.length) return [];
+        return [{ name: debtLabel(d), amount: paid ? d.paid : d.balance, date: nextBankDay(d.dueDate), paid, debt: true }];
+      }
+      if (!d.payDay) return [];
+      const pay = (Number(d.installment) || 0) + (Number(d.extra) || 0);
+      if (!pay) return [];
+      const date = nextBankDay(`${key}-${pad2(Math.min(Number(d.payDay), daysInMonth(key)))}`);
+      const pk = period.keyOf(date);
+      const tx = txs.find((t) => period.keyOf(t.date) === pk) || null;
+      if (!tx && (d.balance <= 0 || key < now.slice(0, 7))) return [];
+      return [{ name: debtLabel(d), amount: tx ? tx.amount : Math.min(pay, d.balance), date, paid: !!tx, debt: true }];
     });
   }
-  return { today, period, accName, defaultAccount, accounts, goals, debts, txBetween, txInPeriod, byCat, planned, plannedFrom, sharedTotal, shareRatio, billsForMonth };
+  return { today, period, accName, defaultAccount, accounts, goals, debts, txBetween, txInPeriod, byCat, planned, plannedFrom, sharedTotal, shareRatio, billsForMonth, txMoves };
 }
 
 // ---------- Delade kostnader (samma som i js/core.js) ----------
@@ -286,7 +315,7 @@ function txOut(state: State, c: ReturnType<typeof makeCalc>, t: Tx) {
     ...(t.total != null ? { shared: true, total_amount: t.total, partner_share: round(t.total - t.amount) } : {}),
     account: c.accName(t.accountId) || c.defaultAccount()?.name || "",
     ...(t.type === "transfer" ? { to_account: c.accName(t.toAccountId) } : {}),
-    ...(isSavingTx(state, t) ? { to_account: c.accName(t.toAccountId) || state.accounts.find((a) => (a.categories || []).includes(t.category))?.name || null } : {}),
+    ...(t.type === "expense" && c.txMoves(t).length === 2 ? { to_account: c.accName(c.txMoves(t)[1].accountId) } : {}),
   };
 }
 function describe(state: State) {
@@ -361,12 +390,15 @@ function buildServer(supabase: Db, userId: string) {
     if (i.account) {
       const a = accountByName(state, i.account);
       if (!a) return fail(`Inget konto heter "${i.account}".`);
-      const def = c.defaultAccount();
-      list = list.filter((t) => t.accountId === a.id || t.toAccountId === a.id || (!t.accountId && def?.id === a.id));
+      list = list.filter((t) => c.txMoves(t).some((m) => m.accountId === a.id));
     }
     list = [...list].sort((a, b) => b.date.localeCompare(a.date));
     const limit = Math.min(MAX_ROWS, Math.max(1, i.limit || 25));
-    return text({ count: list.length, total_amount: round(sum(list.map((t) => t.amount))), shown: Math.min(limit, list.length), transactions: list.slice(0, limit).map((t) => txOut(state, c, t)) });
+    const totalOf = (k: string) => round(sum(list.filter((t) => kindOf(state, t) === k).map((t) => t.amount)));
+    return text({
+      count: list.length, totals: { expense: totalOf("expense"), saving: totalOf("saving"), income: totalOf("income"), transfer: totalOf("transfer") },
+      shown: Math.min(limit, list.length), transactions: list.slice(0, limit).map((t) => txOut(state, c, t)),
+    });
   });
 
   server.registerTool("spending_summary", {
@@ -374,7 +406,7 @@ function buildServer(supabase: Db, userId: string) {
     description: "Summera mellan två datum, grupperat per kategori, huvudkategori, månad eller beskrivning (t.ex. butik). För frågor som \"hur mycket har jag lagt på mat i år\".",
     inputSchema: z.object({
       date_from: DATE, date_to: DATE,
-      group_by: z.enum(["category", "parent", "month", "title"]),
+      group_by: z.enum(["category", "parent", "month", "title"]).describe("month = budgetperiod (lönemånad), t.ex. 2026-12"),
       type: z.enum(["expense", "saving", "income"]).optional().describe("Standard: expense (utan sparande). saving = sparande."),
     }),
     annotations: read,
@@ -385,8 +417,12 @@ function buildServer(supabase: Db, userId: string) {
     const list = c.txBetween(i.date_from, i.date_to).filter((t) => kindOf(state, t) === type);
     const keyOf: Record<string, (t: Tx) => string> = {
       category: (t) => t.category,
-      parent: (t) => state.categories.find((x) => x.name === t.category)?.parent || OTHER_PARENT,
-      month: (t) => t.date.slice(0, 7),
+      parent: (t) => {
+        if (t.type === "income") return state.incomeLabel || "Inkomster";
+        const p = state.categories.find((x) => x.name === t.category)?.parent;
+        return p && (state.parents || []).includes(p) ? p : OTHER_PARENT;
+      },
+      month: (t) => c.period.keyOf(t.date), // budgetperiod (lönemånad), samma som i appen
       title: (t) => (t.title || "(utan beskrivning)").trim(),
     };
     const groups: Record<string, { amount: number; count: number }> = {};
@@ -456,7 +492,8 @@ function buildServer(supabase: Db, userId: string) {
     const from = todayISO();
     const to = iso(new Date(c.today.getFullYear(), c.today.getMonth(), c.today.getDate() + 30));
     const bills = [];
-    for (let k = from.slice(0, 7); k <= to.slice(0, 7); k = addMonths(k, 1)) bills.push(...c.billsForMonth(k).filter((b) => b.date >= from && b.date <= to));
+    // En månad tidigare: en räkning i slutet av månaden kan flyttas fram till nästa bankdag
+    for (let k = addMonths(from.slice(0, 7), -1); k <= to.slice(0, 7); k = addMonths(k, 1)) bills.push(...c.billsForMonth(k).filter((b) => b.date >= from && b.date <= to));
     return text({
       accounts: accs.map((a) => ({
         name: a.name, type: a.type, balance: a.balance,
@@ -503,7 +540,7 @@ function buildServer(supabase: Db, userId: string) {
       transactions: z.array(z.object({
         date: DATE,
         type: z.enum(["expense", "saving", "income", "transfer"]).describe("saving = sparande i en sparkategori (räknas inte som utgift)"),
-        amount: z.number().describe("Positivt belopp i kronor. För delade utgifter: HELA beloppet (användarens del räknas ut)."),
+        amount: z.number().describe("Belopp i kronor. Negativt = pengar tillbaka (retur, återbetalning eller uttag från sparande). För delade utgifter: HELA beloppet (användarens del räknas ut)."),
         shared: z.boolean().optional().describe("Dela med sambon (bara när användaren ber om det eller det är en delad räkning, t.ex. hyra eller el). Standard: nej."),
         my_share: z.number().optional().describe("Användarens del om den ska avvika från budgetens fördelning/50-50 (bara för delade)."),
         title: z.string().describe("Kort beskrivning, t.ex. butikens namn"),
@@ -521,8 +558,10 @@ function buildServer(supabase: Db, userId: string) {
         const txs: Tx[] = i.transactions.map((p, n) => {
           const where = `Rad ${n + 1}: `;
           if (!isDate(p.date)) throw new Error(`${where}ogiltigt datum ${p.date}.`);
-          const amount = round(Math.abs(p.amount));
-          if (!amount) throw new Error(`${where}beloppet måste vara större än 0.`);
+          // Negativt belopp = pengar tillbaka (som i appen); överföringar är alltid positiva
+          const amount = round(p.type === "transfer" ? Math.abs(p.amount) : p.amount);
+          if (!amount) throw new Error(`${where}beloppet kan inte vara 0.`);
+          if (p.shared && amount < 0) throw new Error(`${where}en delad utgift kan inte vara negativ.`);
           const acc = p.account ? accountByName(state, p.account) : c.defaultAccount();
           if (p.account && !acc) throw new Error(`${where}inget konto heter "${p.account}".`);
           const tx: Tx = { id: uid(), date: p.date, type: p.type === "saving" ? "expense" : p.type, title: p.title.trim(), accountId: acc?.id || "", amount, recurring: false, category: "" };
@@ -581,24 +620,38 @@ function buildServer(supabase: Db, userId: string) {
         if (!t) throw new Error(`Ingen transaktion med id ${i.id}.`);
         const before = { ...t };
         if (i.date != null) { if (!isDate(i.date)) throw new Error("Ogiltigt datum."); t.date = i.date; }
-        if (i.amount != null) {
-          const a = round(Math.abs(i.amount));
-          if (!a) throw new Error("Ogiltigt belopp.");
-          if (t.total != null) { t.total = a; t.amount = splitShare(a, makeCalc(state).shareRatio(makeCalc(state).period.keyOf(t.date), t.category)).mine; } // delad: budgetens fördelning
-          else t.amount = a;
-        }
-        if (i.my_share != null) {
-          if (t.total == null) throw new Error("Transaktionen är inte delad.");
-          t.amount = Math.min(t.total, Math.max(0, round(i.my_share)));
-        }
         if (i.title != null) t.title = i.title.trim();
+        // Kategorin först, så att en delad del räknas med den nya kategorins fördelning
         if (i.category != null) {
           if (t.type === "transfer") throw new Error("Överföringar har ingen kategori.");
           const cat = findCategory(state, t.type, i.category);
           if (!cat) throw new Error(`Kategorin "${i.category}" finns inte.`);
           t.category = cat.name;
+          // "Till konto" gäller bara sparande, och bara när det skiljer sig från kategorins konto
+          const linked = state.accounts.find((a) => (a.categories || []).includes(cat.name))?.id;
+          if (t.toAccountId && (!isSaving(state, cat.name) || t.toAccountId === linked)) delete t.toAccountId;
         }
-        if (i.account != null) { const a = accountByName(state, i.account); if (!a) throw new Error(`Inget konto heter "${i.account}".`); t.accountId = a.id; }
+        if (i.amount != null) {
+          const a = round(t.type === "transfer" ? Math.abs(i.amount) : i.amount);
+          if (!a) throw new Error("Beloppet kan inte vara 0.");
+          if (t.total != null) {
+            if (a < 0) throw new Error("En delad utgift kan inte vara negativ.");
+            const c0 = makeCalc(state);
+            t.total = a;
+            t.amount = splitShare(a, c0.shareRatio(c0.period.keyOf(t.date), t.category)).mine; // delad: budgetens fördelning
+          } else t.amount = a;
+          delete t.calc; // uträkningen i appen gäller inte längre
+        }
+        if (i.my_share != null) {
+          if (t.total == null) throw new Error("Transaktionen är inte delad.");
+          t.amount = Math.min(t.total, Math.max(0, round(i.my_share)));
+        }
+        if (i.account != null) {
+          const a = accountByName(state, i.account);
+          if (!a) throw new Error(`Inget konto heter "${i.account}".`);
+          if (t.type === "transfer" && a.id === t.toAccountId) throw new Error("Från- och till-konto kan inte vara samma.");
+          t.accountId = a.id;
+        }
         state.transactions.sort((a, b) => b.date.localeCompare(a.date));
         const c = makeCalc(state);
         return { before: txOut(state, c, before), after: txOut(state, c, t) };
