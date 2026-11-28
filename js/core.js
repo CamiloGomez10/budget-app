@@ -796,7 +796,7 @@ const App = (() => {
     },
     // Input med kr-prefix
     moneyInput(attrs) {
-      return `<span class="input-money"><span>kr</span><input type="number" inputmode="decimal" step="any" ${attrs}></span>`;
+      return `<span class="input-money"><span>kr</span><input type="text" inputmode="decimal" autocomplete="off" ${attrs}></span>`;
     },
     empty(text, sub = '') {
       return `<div class="empty"><span class="empty-icon">${icon('chart', 20)}</span><p class="empty-title">${text}</p>${sub ? `<p class="empty-sub">${sub}</p>` : ''}</div>`;

@@ -512,3 +512,7 @@ body.auth-wait::after { content: ""; position: fixed; inset: 0; background: var(
 .auth-error { color: var(--danger); }
 .auth-submit { padding: 12px 16px; font-size: 14px; }
 .auth-links { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 4px; font-size: 13px; }
+/* Räkneknappar under beloppsfält på mobil (sifferknappsatsen saknar + − × ÷) */
+.calc-bar { position: fixed; z-index: 60; display: flex; gap: 4px; padding: 4px; background: var(--white); border: 1px solid var(--card-border); border-radius: 10px; box-shadow: 0 6px 18px rgba(43, 33, 28, .14); }
+.calc-bar button { flex: 1; min-width: 0; height: 36px; border: 0; border-radius: 7px; background: var(--track); color: var(--dark); font: 600 18px/1 var(--sans); cursor: pointer; touch-action: manipulation; }
+.calc-bar .calc-eq { background: var(--dark); color: var(--white); }
