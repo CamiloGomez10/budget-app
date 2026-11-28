@@ -267,37 +267,54 @@
   };
 
   // Konto-rutan för den som är inloggad
-  function openDialog() {
+  // Kontomenyn: ett litet kort som fälls ut under kontorunden (eller ovanför Konto-knappen i mobilmenyn)
+  let menu = null;
+  function closeMenu() {
+    if (!menu) return;
+    menu.remove(); menu = null;
+    document.removeEventListener('pointerdown', outsideMenu, true);
+    document.removeEventListener('keydown', escMenu, true);
+    document.getElementById('avatarBtn')?.setAttribute('aria-expanded', 'false');
+  }
+  function outsideMenu(e) { if (menu && !menu.contains(e.target) && !e.target.closest('#avatarBtn, .sync-btn')) closeMenu(); }
+  function escMenu(e) { if (e.key === 'Escape') closeMenu(); }
+  function openDialog(anchor) {
     if (!user) return;
-    const dlg = document.getElementById('dialog');
+    if (menu) { closeMenu(); return; }
+    anchor = anchor || document.getElementById('avatarBtn');
     const [label] = LABELS[status] || LABELS.signedout;
-    dlg.innerHTML = `
-      <form class="dialog-form" method="dialog">
-        <p class="overline">Konto</p>
-        <h2 class="card-title" style="margin-bottom:10px">Inloggad</h2>
-        <p class="muted">${esc(user.email || '')}</p>
-        <p style="margin-top:10px"><b>${esc(label)}</b>${lastError ? ` <span class="muted">– ${esc(lastError)}</span>` : ''}</p>
-        <p class="muted" style="margin-top:10px">Alla ändringar sparas automatiskt i ditt konto. Loggar du ut tas budgeten bort från den här enheten, men finns kvar i ditt konto.</p>
-        <p class="auth-msg auth-error" role="alert"></p>
-        <div class="dialog-actions">
-          <button type="button" class="btn btn-secondary" data-act="logout">Logga ut</button>
-          <button type="button" class="btn btn-secondary" data-act="sync">Synka nu</button>
-          <button type="submit" class="btn btn-primary">Stäng</button>
-        </div>
-      </form>`;
-    dlg.querySelector('[data-act="sync"]').addEventListener('click', () => { sync(); dlg.close(); });
-    dlg.querySelector('[data-act="logout"]').addEventListener('click', async e => {
-      e.target.disabled = true;
+    menu = document.createElement('div');
+    menu.className = 'acct-menu';
+    menu.setAttribute('role', 'dialog');
+    menu.setAttribute('aria-label', 'Konto');
+    menu.innerHTML = `
+      <div class="acct-head">
+        <span class="acct-avatar">${esc((user.email || '·')[0].toUpperCase())}</span>
+        <div class="acct-who"><b>${esc(user.email || '')}</b><span class="acct-status" data-status="${status}">● ${esc(label)}</span></div>
+      </div>
+      ${lastError ? `<p class="acct-err">${esc(lastError)}</p>` : ''}
+      <div class="acct-actions">
+        <button type="button" class="acct-item" data-act="sync">${App.ui.icon('backup', 15)} Synka nu</button>
+        <button type="button" class="acct-item acct-danger" data-act="logout">${App.ui.icon('x', 15)} Logga ut</button>
+      </div>
+      <p class="acct-foot">Sparas automatiskt i ditt konto${self.APP_VERSION ? ` · version ${self.APP_VERSION}` : ''}</p>`;
+    document.body.appendChild(menu);
+    // Placering: under knappen, högerställd; får det inte plats under hamnar kortet ovanför
+    const r = anchor.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
+    const below = r.bottom + 8 + h <= window.innerHeight - 8;
+    menu.style.top = `${below ? r.bottom + 8 : Math.max(8, r.top - 8 - h)}px`;
+    menu.style.left = `${Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8))}px`;
+    document.getElementById('avatarBtn')?.setAttribute('aria-expanded', 'true');
+    menu.querySelector('[data-act="sync"]').addEventListener('click', () => { sync(); closeMenu(); });
+    menu.querySelector('[data-act="logout"]').addEventListener('click', async e => {
+      e.currentTarget.disabled = true;
       // Skicka upp osparade ändringar först, så att inget försvinner
       if (meta().dirty) { clearTimeout(timer); await push(); }
-      if (meta().dirty) {
-        dlg.close();
-        if (!await App.confirm('Några ändringar har inte hunnit sparas i ditt konto (ingen internetanslutning?). Loggar du ut nu försvinner de. Logga ut ändå?', { ok: 'Logga ut', danger: true })) return;
-      }
+      closeMenu();
+      if (meta().dirty && !await App.confirm('Några ändringar har inte hunnit sparas i ditt konto (ingen internetanslutning?). Loggar du ut nu försvinner de. Logga ut ändå?', { ok: 'Logga ut', danger: true })) return;
       await logout();
-      if (dlg.open) dlg.close();
     });
-    dlg.showModal();
+    setTimeout(() => { document.addEventListener('pointerdown', outsideMenu, true); document.addEventListener('keydown', escMenu, true); });
   }
 
   async function logout() {
@@ -312,7 +329,8 @@
 
   function init() {
     const box = document.getElementById('syncBox');
-    if (box) box.querySelector('.sync-btn').addEventListener('click', () => openDialog());
+    if (box) box.querySelector('.sync-btn').addEventListener('click', e => openDialog(e.currentTarget));
+    window.addEventListener('hashchange', closeMenu);
     App.onChange(schedule);
     if (!window.supabase || !window.supabase.createClient) {
       // Inloggningen gick inte att ladda: visa ändå appen med det som finns på enheten
@@ -351,5 +369,5 @@
     setStatus('signedout');
   }
 
-  App.sync = { init, sync, get status() { return status; }, get user() { return user; } };
+  App.sync = { init, sync, openMenu: openDialog, get status() { return status; }, get user() { return user; } };
 })();

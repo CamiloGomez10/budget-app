@@ -1482,7 +1482,7 @@ const App = (() => {
     });
     document.getElementById('scrim').addEventListener('click', closeMenu);
     // Kontorundeln öppnar kontorutan (synk).
-    document.getElementById('avatarBtn')?.addEventListener('click', () => document.querySelector('#syncBox .sync-btn')?.click());
+    document.getElementById('avatarBtn')?.addEventListener('click', e => App.sync?.openMenu(e.currentTarget));
     window.addEventListener('hashchange', render);
     let timer;
     window.addEventListener('resize', () => {
