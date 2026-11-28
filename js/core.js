@@ -363,10 +363,14 @@ const App = (() => {
     },
     txBetween: (from, to) => state.transactions.filter(t => t.date >= from && t.date <= to),
 
+    // Inkomster, utgifter och sparande. Sparande (utgifter i en kategori under en huvudkategori
+    // av typen Sparande) är pengar som flyttas undan, inte förbrukas, och räknas för sig.
     totals(list) {
       const income = sum(list.filter(t => t.type === 'income').map(t => t.amount));
-      const expense = sum(list.filter(t => t.type === 'expense').map(t => t.amount));
-      return { income, expense, net: income - expense };
+      const outs = list.filter(t => t.type === 'expense');
+      const saving = sum(outs.filter(t => calc.isSaving(t.category)).map(t => t.amount));
+      const expense = sum(outs.filter(t => !calc.isSaving(t.category)).map(t => t.amount));
+      return { income, expense, saving, net: income - expense - saving };
     },
     monthTotals: key => calc.totals(calc.txInMonth(key)),
 
@@ -386,7 +390,9 @@ const App = (() => {
       return Object.keys(state.budgets).filter(k => k < key).sort().pop() || null;
     },
     // Bara utgiftskategorier räknas (inkomstbudgeten ligger i samma objekt)
-    plannedTotal: key => { const p = calc.planned(key); return sum(state.categories.map(c => p[c.name])); },
+    // Planerade utgifter (utan sparande) och planerat sparande
+    plannedTotal: key => { const p = calc.planned(key); return sum(state.categories.filter(c => !calc.isSaving(c.name)).map(c => p[c.name])); },
+    plannedSaving: key => { const p = calc.planned(key); return sum(state.categories.filter(c => calc.isSaving(c.name)).map(c => p[c.name])); },
     plannedIncome: key => { const p = calc.planned(key); return sum(state.incomeCategories.map(c => p[c.name])); },
 
     incomeByCategory(list) {
@@ -436,6 +442,9 @@ const App = (() => {
     },
     // Kontot en sparkategori är kopplad till (eller null)
     accountForCategory: name => state.accounts.find(a => (a.categories || []).includes(name)) || null,
+    // Kontot som en utgift flyttas till: valt i rutan (sparande "Till konto"), annars kategorins konto
+    savingTarget: t => (t.type === 'expense' && t.toAccountId && state.accounts.find(a => a.id === t.toAccountId))
+      || calc.accountForCategory(t.category),
 
     /**
      * Hur en transaktion påverkar kontona: [{ accountId, amount }].
@@ -450,7 +459,7 @@ const App = (() => {
         const to = state.accounts.some(a => a.id === t.toAccountId) ? t.toAccountId : '';
         return [from && { accountId: from, amount: -t.amount }, to && to !== from && { accountId: to, amount: t.amount }].filter(Boolean);
       }
-      const target = calc.accountForCategory(t.category);
+      const target = calc.savingTarget(t);
       if (target) {
         // Lagd direkt på sparkontot: pengarna kommer från standardkontot
         const source = from === target.id ? (def && def.id !== target.id ? def.id : '') : from;
@@ -819,11 +828,13 @@ const App = (() => {
     },
     // Select med kategorier
     // Utgiftskategorier grupperade per huvudkategori (optgroup)
-    categoryOptions(selected) {
+    // only: 'expense' = bara utgiftskategorier, 'saving' = bara sparkategorier, annars alla
+    categoryOptions(selected, only) {
       const opt = c => `<option ${c.name === selected ? 'selected' : ''}>${esc(c.name)}</option>`;
+      const keep = c => !only || (only === 'saving') === calc.isSaving(c.name);
       const parents = state.parents || [];
-      const groups = parents.map(p => [p, state.categories.filter(c => c.parent === p)]);
-      groups.push([OTHER_PARENT, state.categories.filter(c => !c.parent || !parents.includes(c.parent))]);
+      const groups = parents.map(p => [p, state.categories.filter(c => c.parent === p && keep(c))]);
+      groups.push([OTHER_PARENT, state.categories.filter(c => (!c.parent || !parents.includes(c.parent)) && keep(c))]);
       return groups.filter(([, items]) => items.length)
         .map(([p, items]) => `<optgroup label="${esc(p)}">${items.map(opt).join('')}</optgroup>`).join('');
     },
@@ -1004,6 +1015,9 @@ const App = (() => {
     const mineStart = editing && t.total != null ? t.amount : t.shareMine;
     const partner = calc.partnerName();
     const amount0 = editing && t.total != null ? t.total : t.amount;
+    // Sparande lagras som en utgift i en sparkategori men visas som en egen typ
+    const hasSaving = state.categories.some(c => calc.isSaving(c.name));
+    const type0 = t.type === 'saving' || (t.type === 'expense' && hasSaving && calc.isSaving(t.category)) ? 'saving' : t.type;
     // Uträkningen bakom beloppet (t.ex. 100-25) gäller bara om den fortfarande ger samma belopp
     const calc0 = t.calc && window.calcInput && Number(window.calcInput.evaluate(t.calc)) === Number(amount0) ? t.calc : '';
     // Betalning av en räkning: räkningen styr upprepningen, så rutan Återkommande behövs inte
@@ -1013,9 +1027,10 @@ const App = (() => {
         <p class="overline">${editing ? 'Ändra post' : 'Ny post'}</p>
         <h2 class="card-title">${editing ? 'Redigera transaktion' : 'Lägg till transaktion'}</h2>
         <div class="seg-control" role="radiogroup">
-          <label><input type="radio" name="type" value="expense" ${t.type === 'expense' ? 'checked' : ''}><span>Utgift</span></label>
-          <label><input type="radio" name="type" value="income" ${t.type === 'income' ? 'checked' : ''}><span>Inkomst</span></label>
-          ${state.accounts.length > 1 ? `<label><input type="radio" name="type" value="transfer" ${t.type === 'transfer' ? 'checked' : ''}><span>Överföring</span></label>` : ''}
+          <label><input type="radio" name="type" value="expense" ${type0 === 'expense' ? 'checked' : ''}><span>Utgift</span></label>
+          <label><input type="radio" name="type" value="income" ${type0 === 'income' ? 'checked' : ''}><span>Inkomst</span></label>
+          ${hasSaving ? `<label><input type="radio" name="type" value="saving" ${type0 === 'saving' ? 'checked' : ''}><span>Sparande</span></label>` : ''}
+          ${state.accounts.length > 1 ? `<label><input type="radio" name="type" value="transfer" ${type0 === 'transfer' ? 'checked' : ''}><span>Överföring</span></label>` : ''}
         </div>
         <div class="form-grid">
           ${ui.field('<span id="txAmountLabel">Belopp</span>', ui.moneyInput(`name="amount" required data-calc value="${esc(amount0)}"`))}<input type="hidden" name="calc" value="${esc(calc0)}">
@@ -1052,16 +1067,24 @@ const App = (() => {
     const form = dlg.querySelector('#txForm');
     const $ = sel => form.querySelector(sel);
     const catSelect = $('#txCategory');
+    // Till konto: för överföringar, och för sparande (följer kategorins konto tills du väljer själv)
+    const toSel = $('[name=toAccountId]');
+    let toTouched = !!t.toAccountId;
+    const followCategory = () => { if (!toTouched) toSel.value = calc.accountForCategory(catSelect.value)?.id || ''; };
     const typeOf = () => form.querySelector('[name=type]:checked').value;
+    // Sparande sparas som en utgift (i en sparkategori)
+    const storedType = () => (typeOf() === 'saving' ? 'expense' : typeOf());
     const show = (cls, on) => { const el = form.querySelector('.' + cls); if (el) el.hidden = !on; };
 
     // Kategorilistan följer vald typ: inkomstkategorier eller utgiftskategorier
     const fillCategories = () => {
-      catSelect.innerHTML = typeOf() === 'income' ? ui.incomeOptions(t.category) : ui.categoryOptions(t.category);
+      const ty = typeOf();
+      catSelect.innerHTML = ty === 'income' ? ui.incomeOptions(t.category)
+        : ui.categoryOptions(t.category, ty === 'saving' ? 'saving' : hasSaving ? 'expense' : undefined);
     };
     // När kategorin byts: föreslå sparmålet/skulden som kategorin är kopplad till
     const suggestLinks = () => {
-      const probe = { type: typeOf(), category: catSelect.value };
+      const probe = { type: storedType(), category: catSelect.value };
       const g = calc.goalOf(probe), d = calc.debtOf(probe);
       if ($('#txGoal')) $('#txGoal').value = g ? g.id : '';
       if ($('#txDebt')) $('#txDebt').value = d ? d.id : '';
@@ -1069,14 +1092,17 @@ const App = (() => {
     const refresh = () => {
       const type = typeOf();
       show('tx-f-cat', type !== 'transfer');
-      show('tx-f-to', type === 'transfer');
+      show('tx-f-to', type === 'transfer' || type === 'saving');
+      toSel.options[0].textContent = type === 'saving' ? 'Inget konto' : 'Välj konto';
       show('tx-f-debt', type === 'expense');
-      show('tx-f-rec', type === 'expense');
-      $('#txAccLabel').textContent = type === 'transfer' ? 'Från konto' : 'Konto';
-      const target = type === 'expense' && calc.accountForCategory(catSelect.value);
+      show('tx-f-rec', type === 'expense' || type === 'saving');
+      $('#txAccLabel').textContent = type === 'transfer' || type === 'saving' ? 'Från konto' : 'Konto';
+      const target = type === 'saving' ? state.accounts.find(a => a.id === toSel.value)
+        : type === 'expense' && calc.accountForCategory(catSelect.value);
       const hint = $('#txMoveHint');
       hint.textContent = type === 'transfer' ? 'En överföring flyttar pengar mellan dina konton och räknas inte i budgeten.'
-        : target ? `Pengarna flyttas till ${target.name}.` : '';
+        : target ? `Pengarna flyttas till ${target.name}.${type === 'saving' ? ' Det räknas som sparande, inte som en utgift.' : ''}`
+        : type === 'saving' ? 'Räknas som sparande, inte som en utgift.' : '';
       hint.hidden = !hint.textContent;
       refreshShare();
     };
@@ -1099,8 +1125,10 @@ const App = (() => {
       $('#txShareSplit').hidden = !shared;
       if (shared && $('[name=amount]').value && $('[name=mine]').value === '') fillSplit();
     };
-    form.querySelectorAll('[name=type]').forEach(r => r.addEventListener('change', () => { fillCategories(); suggestLinks(); refresh(); }));
+    form.querySelectorAll('[name=type]').forEach(r => r.addEventListener('change', () => { fillCategories(); suggestLinks(); if (typeOf() === 'saving') followCategory(); refresh(); }));
+    toSel.addEventListener('change', () => { toTouched = true; refresh(); });
     catSelect.addEventListener('change', () => {
+      if (typeOf() === 'saving') followCategory();
       // Byt till en kategori med regel: bocka i delad (för nya poster)
       if (!editing && allowShare && typeOf() === 'expense') $('[name=shared]').checked = calc.isShared(catSelect.value);
       if ($('[name=shared]').checked) fillSplit();
@@ -1112,6 +1140,7 @@ const App = (() => {
     $('[name=mine]').addEventListener('input', () => { $('[name=partnerShare]').value = r2(Number($('[name=amount]').value) - Number($('[name=mine]').value)); });
     $('[name=partnerShare]').addEventListener('input', () => { $('[name=mine]').value = r2(Number($('[name=amount]').value) - Number($('[name=partnerShare]').value)); });
     fillCategories();
+    if (typeOf() === 'saving') followCategory();
     refresh();
 
     $('#txCancel').addEventListener('click', () => dlg.close());
@@ -1124,7 +1153,7 @@ const App = (() => {
     form.addEventListener('submit', e => {
       e.preventDefault();
       const f = new FormData(form);
-      const type = f.get('type');
+      const type = f.get('type') === 'saving' ? 'expense' : f.get('type');
       let amount = Number(f.get('amount'));
       if (!amount) return;
       if (type === 'transfer') {
@@ -1135,7 +1164,7 @@ const App = (() => {
       const probe = { type, category: f.get('category') };
       const pick = (val, auto) => val ? (auto && auto.id === val && !t.goalId && !t.debtId ? undefined : val) : (auto ? null : undefined);
       const goalId = f.has('goalId') ? pick(f.get('goalId'), calc.goalOf(probe)) : undefined;
-      const debtId = type === 'expense' && f.has('debtId') ? pick(f.get('debtId'), calc.debtOf(probe)) : undefined;
+      const debtId = f.get('type') === 'expense' && f.has('debtId') ? pick(f.get('debtId'), calc.debtOf(probe)) : undefined;
       const tx = {
         id: editing ? t.id : uid(), date: f.get('date'), type,
         category: type === 'transfer' ? 'Överföring' : f.get('category'),
@@ -1143,6 +1172,10 @@ const App = (() => {
         recurring: type === 'expense' && (t.billId ? !!t.recurring : f.get('recurring') === 'on'),
       };
       if (type === 'transfer') tx.toAccountId = f.get('toAccountId');
+      // Sparande: spara "Till konto" bara när det skiljer sig från kategorins konto
+      if (f.get('type') === 'saving' && f.get('toAccountId') && f.get('toAccountId') !== (calc.accountForCategory(tx.category)?.id || '')) {
+        tx.toAccountId = f.get('toAccountId');
+      }
       // Delad utgift: hela beloppet sparas i total, din del blir transaktionens belopp
       if (allowShare && type === 'expense' && f.get('shared') === 'on') {
         tx.total = r2(amount);

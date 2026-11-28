@@ -40,6 +40,7 @@ type State = {
   sharedTotals?: Record<string, Record<string, number>>;
   lenders?: { id: string; name: string }[];
   incomeLabel?: string;
+  parentTypes?: Record<string, string>;
 };
 
 // ---------- Datum (svensk tid) ----------
@@ -113,7 +114,8 @@ function makeCalc(state: State) {
       return [from && { accountId: from, amount: -t.amount }, to && to !== from && { accountId: to, amount: t.amount }]
         .filter(Boolean) as { accountId: string; amount: number }[];
     }
-    const target = accountForCategory(t.category);
+    // Sparande kan ha ett eget "Till konto"; annars kategorins konto
+    const target = (t.type === "expense" && t.toAccountId && state.accounts.find((a) => a.id === t.toAccountId)) || accountForCategory(t.category);
     if (target) {
       const source = from === target.id ? (def && def.id !== target.id ? def.id : "") : from;
       return [source && { accountId: source, amount: -t.amount }, { accountId: target.id, amount: t.amount }]
@@ -226,6 +228,15 @@ function makeCalc(state: State) {
 // Hur en delad kategori fördelas styrs av budgeten (hela beloppet och din del), annars 50/50.
 const partnerName = (s: State) => (s.settings.sharing?.partner || "").trim() || "Sambo";
 const isShared = (s: State, category: string) => (s.settings.sharing?.categories || []).includes(category);
+// Sparande: utgift i en kategori under en huvudkategori av typen Sparande (samma regel som calc.isSaving
+// i appen). Pengarna flyttas undan och räknas inte som en utgift.
+const isSaving = (s: State, category: string) => {
+  const c = s.categories.find((x) => x.name === category);
+  return !!c && !c.debt && (s.parentTypes || {})[c.parent || ""] === "saving";
+};
+const isSavingTx = (s: State, t: Tx) => t.type === "expense" && isSaving(s, t.category);
+// "expense" | "saving" | "income" | "transfer"
+const kindOf = (s: State, t: Tx) => (isSavingTx(s, t) ? "saving" : t.type);
 function splitShare(total: number, ratio = 0.5) {
   const t = round(total);
   const mine = ratio === 0.5 ? Math.ceil(t * 50 - 1e-9) / 100 : round(t * ratio);
@@ -271,10 +282,11 @@ function findCategory(state: State, type: string, name?: string) {
 }
 function txOut(state: State, c: ReturnType<typeof makeCalc>, t: Tx) {
   return {
-    id: t.id, date: t.date, type: t.type, title: t.title || "", category: t.category, amount: t.amount,
+    id: t.id, date: t.date, type: kindOf(state, t), title: t.title || "", category: t.category, amount: t.amount,
     ...(t.total != null ? { shared: true, total_amount: t.total, partner_share: round(t.total - t.amount) } : {}),
     account: c.accName(t.accountId) || c.defaultAccount()?.name || "",
     ...(t.type === "transfer" ? { to_account: c.accName(t.toAccountId) } : {}),
+    ...(isSavingTx(state, t) ? { to_account: c.accName(t.toAccountId) || state.accounts.find((a) => (a.categories || []).includes(t.category))?.name || null } : {}),
   };
 }
 function describe(state: State) {
@@ -286,6 +298,8 @@ function describe(state: State) {
   const def = makeCalc(state).defaultAccount();
   return {
     expense_categories: cats,
+    saving_categories: state.categories.filter((c) => isSaving(state, c.name)).map((c) => c.name),
+    note: "Sparande (saving_categories) skapas som en utgift i en sparkategori men räknas som sparande, inte som utgift.",
     income_categories: state.incomeCategories.map((c) => c.name),
     accounts: state.accounts.filter((a) => !a.archived).map((a) => a.name),
     default_account: def?.name || null,
@@ -324,7 +338,7 @@ function buildServer(supabase: Db, userId: string) {
     inputSchema: z.object({
       text: z.string().optional().describe("Fritext i beskrivning, kategori eller konto"),
       category: z.string().optional(),
-      type: z.enum(["expense", "income", "transfer"]).optional(),
+      type: z.enum(["expense", "saving", "income", "transfer"]).optional().describe("saving = sparande (utgifter i sparkategorier)"),
       date_from: DATE.optional(),
       date_to: DATE.optional(),
       min_amount: z.number().optional(),
@@ -339,7 +353,7 @@ function buildServer(supabase: Db, userId: string) {
     let list = state.transactions;
     if (i.text) { const q = i.text.toLowerCase(); list = list.filter((t) => [t.title, t.category, c.accName(t.accountId)].some((v) => (v || "").toLowerCase().includes(q))); }
     if (i.category) list = list.filter((t) => t.category.toLowerCase() === i.category!.toLowerCase());
-    if (i.type) list = list.filter((t) => t.type === i.type);
+    if (i.type) list = list.filter((t) => kindOf(state, t) === i.type);
     if (i.date_from) list = list.filter((t) => t.date >= i.date_from!);
     if (i.date_to) list = list.filter((t) => t.date <= i.date_to!);
     if (i.min_amount != null) list = list.filter((t) => t.amount >= i.min_amount!);
@@ -356,19 +370,19 @@ function buildServer(supabase: Db, userId: string) {
   });
 
   server.registerTool("spending_summary", {
-    title: "Summera utgifter eller inkomster",
+    title: "Summera utgifter, sparande eller inkomster",
     description: "Summera mellan två datum, grupperat per kategori, huvudkategori, månad eller beskrivning (t.ex. butik). För frågor som \"hur mycket har jag lagt på mat i år\".",
     inputSchema: z.object({
       date_from: DATE, date_to: DATE,
       group_by: z.enum(["category", "parent", "month", "title"]),
-      type: z.enum(["expense", "income"]).optional().describe("Standard: expense"),
+      type: z.enum(["expense", "saving", "income"]).optional().describe("Standard: expense (utan sparande). saving = sparande."),
     }),
     annotations: read,
   }, async (i) => {
     const { state } = await load(supabase);
     const c = makeCalc(state);
     const type = i.type || "expense";
-    const list = c.txBetween(i.date_from, i.date_to).filter((t) => t.type === type);
+    const list = c.txBetween(i.date_from, i.date_to).filter((t) => kindOf(state, t) === type);
     const keyOf: Record<string, (t: Tx) => string> = {
       category: (t) => t.category,
       parent: (t) => state.categories.find((x) => x.name === t.category)?.parent || OTHER_PARENT,
@@ -406,20 +420,24 @@ function buildServer(supabase: Db, userId: string) {
     const groups = [
       { group: state.incomeLabel || "Inkomster", kind: "income", categories: state.incomeCategories.map((x) => row(x, earned)) },
       ...[...parents, OTHER_PARENT].map((p) => ({
-        group: p, kind: "expense",
+        group: p, kind: (state.parentTypes || {})[p] === "saving" ? "saving" : "expense",
         categories: state.categories.filter((x) => (x.parent && parents.includes(x.parent) ? x.parent : OTHER_PARENT) === p).map((x) => row(x, spent)),
       })),
     ].map((g) => ({ ...g, categories: g.categories.filter((x) => x.planned || x.actual) })).filter((g) => g.categories.length);
     const income = sum(list.filter((t) => t.type === "income").map((t) => t.amount));
-    const expense = sum(list.filter((t) => t.type === "expense").map((t) => t.amount));
+    const expense = sum(list.filter((t) => kindOf(state, t) === "expense").map((t) => t.amount));
+    const saving = sum(list.filter((t) => kindOf(state, t) === "saving").map((t) => t.amount));
+    const plannedOf = (pred: (x: Category) => boolean) => sum(state.categories.filter(pred).map((x) => Number(plan[x.name]) || 0));
     const isCurrent = key === c.period.current();
     return text({
       period: key, from: r.start, to: r.end, is_current: isCurrent, days_left: isCurrent ? c.period.daysLeft(key) : null,
       budget_taken_from: c.plannedFrom(key), // samma period = egen plan, annan = kopierad från den, null = ingen budget
 
       planned_income: sum(state.incomeCategories.map((x) => Number(plan[x.name]) || 0)),
-      planned_expenses: sum(state.categories.map((x) => Number(plan[x.name]) || 0)),
-      actual_income: round(income), actual_expenses: round(expense), left_after_expenses: round(income - expense), groups,
+      planned_expenses: plannedOf((x) => !isSaving(state, x.name)),
+      planned_saving: plannedOf((x) => isSaving(state, x.name)),
+      actual_income: round(income), actual_expenses: round(expense), actual_saving: round(saving),
+      left_after_expenses_and_saving: round(income - expense - saving), groups,
     });
   });
 
@@ -480,18 +498,18 @@ function buildServer(supabase: Db, userId: string) {
 
   server.registerTool("create_transactions", {
     title: "Lägg till transaktioner",
-    description: "Lägg till en eller flera transaktioner i budgeten. Kategorin måste vara en befintlig (se budget_info). Utelämna account för standardkontot.",
+    description: "Lägg till en eller flera transaktioner i budgeten. Kategorin måste vara en befintlig (se budget_info). Utelämna account för standardkontot. Sparande (type saving) använder en sparkategori och flyttar pengarna till kategorins konto eller to_account.",
     inputSchema: z.object({
       transactions: z.array(z.object({
         date: DATE,
-        type: z.enum(["expense", "income", "transfer"]),
+        type: z.enum(["expense", "saving", "income", "transfer"]).describe("saving = sparande i en sparkategori (räknas inte som utgift)"),
         amount: z.number().describe("Positivt belopp i kronor. För delade utgifter: HELA beloppet (användarens del räknas ut)."),
         shared: z.boolean().optional().describe("Dela med sambon (bara när användaren ber om det eller det är en delad räkning, t.ex. hyra eller el). Standard: nej."),
         my_share: z.number().optional().describe("Användarens del om den ska avvika från budgetens fördelning/50-50 (bara för delade)."),
         title: z.string().describe("Kort beskrivning, t.ex. butikens namn"),
         category: z.string().optional().describe("Befintlig kategori (behövs inte för överföringar)"),
         account: z.string().optional(),
-        to_account: z.string().optional().describe("Mottagande konto, bara för överföringar"),
+        to_account: z.string().optional().describe("Mottagande konto: för överföringar (krävs) och sparande (valfritt, annars kategorins konto)"),
       })).min(1).max(50),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
@@ -507,7 +525,7 @@ function buildServer(supabase: Db, userId: string) {
           if (!amount) throw new Error(`${where}beloppet måste vara större än 0.`);
           const acc = p.account ? accountByName(state, p.account) : c.defaultAccount();
           if (p.account && !acc) throw new Error(`${where}inget konto heter "${p.account}".`);
-          const tx: Tx = { id: uid(), date: p.date, type: p.type, title: p.title.trim(), accountId: acc?.id || "", amount, recurring: false, category: "" };
+          const tx: Tx = { id: uid(), date: p.date, type: p.type === "saving" ? "expense" : p.type, title: p.title.trim(), accountId: acc?.id || "", amount, recurring: false, category: "" };
           if (p.type === "transfer") {
             const to = accountByName(state, p.to_account);
             if (!to) throw new Error(`${where}överföringar behöver ett mottagande konto som finns.`);
@@ -515,9 +533,17 @@ function buildServer(supabase: Db, userId: string) {
             tx.category = "Överföring";
             tx.toAccountId = to.id;
           } else {
-            const cat = findCategory(state, p.type, p.category);
+            const cat = findCategory(state, p.type === "saving" ? "expense" : p.type, p.category);
             if (!cat) throw new Error(`${where}kategorin "${p.category || ""}" finns inte.`);
             tx.category = cat.name;
+            if (p.type === "saving") {
+              if (!isSaving(state, cat.name)) throw new Error(`${where}"${cat.name}" är ingen sparkategori.`);
+              if (p.to_account) {
+                const to = accountByName(state, p.to_account);
+                if (!to) throw new Error(`${where}inget konto heter "${p.to_account}".`);
+                if (to.id !== state.accounts.find((a) => (a.categories || []).includes(cat.name))?.id) tx.toAccountId = to.id;
+              }
+            }
             if (p.type === "expense" && p.shared) {
               tx.total = amount;
               tx.amount = p.my_share != null

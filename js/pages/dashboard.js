@@ -54,7 +54,7 @@
       const stats = `
         <div class="grid-4">
           ${ui.stat({ label: 'Total inkomst', value: fmt.money(t.income), hint: rangeLabel ? `Lönemånad ${rangeLabel}` : `Registrerat i ${monthName}`, variant: 'dark' })}
-          ${ui.stat({ label: 'Totala utgifter', value: fmt.money(t.expense), hint: t.income > 0 ? `${fmt.pct(t.expense / t.income)} av inkomsten` : '–' })}
+          ${ui.stat({ label: 'Totala utgifter', value: fmt.money(t.expense), hint: t.saving ? `Sparande ${fmt.money0(t.saving)} räknas inte hit` : t.income > 0 ? `${fmt.pct(t.expense / t.income)} av inkomsten` : '–' })}
           ${ui.stat({ label: 'Kvar att spendera', value: sp ? fmt.money(sp.left) : '–', hint: sp ? `Saldo ${fmt.money0(sp.balance)} − obetalt ${fmt.money0(sp.owed)}` : 'Lägg till ett lönekonto under Förmögenhet', variant: 'tan' })}
           ${ui.stat({ label: 'Nettoförmögenhet', value: fmt.money(calc.netWorth()), hint: '<a class="link" href="#/formogenhet">Tillgångar − skulder</a>' })}
         </div>`;
@@ -65,7 +65,7 @@
       const spent = calc.byCategory(calc.txInMonth(key));
       const alerts = [
         ...periodBills.filter(b => !b.isPaid && b.date < todayISO).map(b => `<b>${esc(b.name)}</b> skulle betalas ${fmt.date(b.date)} (${fmt.money0(b.amount)}). <a class="link" href="#/rakningar">Till räkningar</a>`),
-        ...s.categories.filter(c => (Number(plan[c.name]) || 0) > 0 && (spent[c.name] || 0) > Number(plan[c.name]))
+        ...s.categories.filter(c => !calc.isSaving(c.name) && (Number(plan[c.name]) || 0) > 0 && (spent[c.name] || 0) > Number(plan[c.name]))
           .map(c => `<b>${esc(c.name)}</b> är ${fmt.money0(spent[c.name] - Number(plan[c.name]))} över budget.`),
         ...calc.accounts().filter(a => a.balance < 0).map(a => `<b>${esc(a.name)}</b> är på minus (${fmt.money0(a.balance)}).`),
       ];
@@ -76,7 +76,7 @@
 
       // Sparkvot: det du sparat (utgifter i sparkategorier) plus det som är kvar, delat med inkomsten.
       // En överföring till sparandet höjer alltså kvoten i stället för att sänka den.
-      const saved = calc.txInMonth(key).filter(x => x.type === 'expense' && calc.isSaving(x.category)).reduce((a, x) => a + x.amount, 0);
+      const saved = t.saving;
       const saveRate = t.income > 0 ? (saved + t.net) / t.income : 0;
       const strip = ui.strip([
         { label: 'Sparkvot', value: t.income > 0 ? fmt.pct(saveRate, 1) : '–', hint: t.income > 0 ? `Sparat ${fmt.money0(saved)} + kvar ${fmt.money0(Math.max(0, t.net))}` : '' },
@@ -85,7 +85,7 @@
       ]);
 
       const byCat = calc.byCategory(calc.txInMonth(key));
-      const catItems = s.categories.map(c => ({ name: c.name, color: c.color, value: byCat[c.name] || 0 }))
+      const catItems = s.categories.filter(c => !calc.isSaving(c.name)).map(c => ({ name: c.name, color: c.color, value: byCat[c.name] || 0 }))
         .concat(Object.keys(byCat).filter(n => !s.categories.some(c => c.name === n)).map(n => ({ name: n, color: '#8b8178', value: byCat[n] })));
 
       const spending = `
@@ -144,7 +144,7 @@
 
       const key = period.current();
       const byCat = calc.byCategory(calc.txInMonth(key));
-      const items = s.categories.map(c => ({ name: c.name, color: c.color, value: byCat[c.name] || 0 }))
+      const items = s.categories.filter(c => !calc.isSaving(c.name)).map(c => ({ name: c.name, color: c.color, value: byCat[c.name] || 0 }))
         .concat(Object.keys(byCat).filter(n => !s.categories.some(c => c.name === n)).map(n => ({ name: n, color: '#8b8178', value: byCat[n] })));
       const t = calc.monthTotals(key);
       charts.donut(root.querySelector('#dashDonut'), { items, center: { label: 'Totalt', value: fmt.money0(t.expense) }, size: 190, label: 'Utgifter per kategori' });

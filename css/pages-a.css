@@ -91,6 +91,7 @@
 .tx-icon-out { background: var(--rose); }
 .tx-icon-in { background: var(--dark); }
 .tx-icon-move { background: var(--caramel); }
+.tx-icon-save { background: #b8892f; }
 .tx-row { cursor: pointer; border-radius: 8px; }
 .tx-row:hover { background: var(--track); }
 .tx-main { flex: 1; min-width: 0; }
@@ -100,6 +101,7 @@
 .tx-more { display: flex; justify-content: center; padding-top: 12px; }
 .tx-main .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tx-amount { font-weight: 700; white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; }
+.tx-amount.save { color: #9a7024; }
 
 /* ---------- Responsivt ---------- */
 @media (max-width: 1000px) {

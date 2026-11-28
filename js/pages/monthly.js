@@ -291,9 +291,16 @@
       const income = groups.find(g => g.kind === 'income');
       const incPlanned = income ? sum(income.items.map(x => x.planned)) : 0;
       const incActual = income ? sum(income.items.map(x => x.actual)) : 0;
-      const expPlanned = sum(expenseGroups.flatMap(g => g.items.map(x => x.planned)));
-      const expActual = sum(expenseGroups.flatMap(g => g.items.map(x => x.actual)));
-      const toAllocate = incPlanned - expPlanned;
+      // Sparande (kategorier under en huvudkategori av typen Sparande) räknas för sig, inte som utgift
+      const allItems = expenseGroups.flatMap(g => g.items);
+      const expItems = allItems.filter(x => !calc.isSaving(x.name));
+      const savItems = allItems.filter(x => calc.isSaving(x.name));
+      const expPlanned = sum(expItems.map(x => x.planned));
+      const expActual = sum(expItems.map(x => x.actual));
+      const savPlanned = sum(savItems.map(x => x.planned));
+      const savActual = sum(savItems.map(x => x.actual));
+      const leftActual = incActual - expActual - savActual;
+      const toAllocate = incPlanned - expPlanned - savPlanned;
 
       const head = `<div class="mon-head">
           <div class="pay-period">
@@ -306,7 +313,7 @@
         ${ui.strip([
           { label: 'Förväntad inkomst', value: fmt.money(incPlanned), hint: `Har kommit in: ${fmt.money(incActual)}` },
           { label: 'Kvar att fördela', value: `<span class="${toAllocate < 0 ? 'neg' : ''}">${fmt.money(toAllocate)}</span>`, hint: toAllocate < 0 ? 'Du har budgeterat mer än inkomsten' : toAllocate > 0 ? 'Ge varje krona en uppgift' : 'Hela inkomsten är fördelad' },
-          { label: 'Kvar efter utgifter', value: `<span class="${incActual - expActual < 0 ? 'neg' : ''}">${fmt.money(incActual - expActual)}</span>`, hint: `Utgifter hittills: ${fmt.money(expActual)}` },
+          { label: 'Kvar', value: `<span class="${leftActual < 0 ? 'neg' : ''}">${fmt.money(leftActual)}</span>`, hint: `Utgifter ${fmt.money0(expActual)} · sparat ${fmt.money0(savActual)}` },
         ])}`;
 
       const table = `
@@ -317,7 +324,8 @@
             <tfoot>
               <tr><td>Inkomster</td><td class="mon-num">${fmt.money(incPlanned)}</td><td class="mon-num">${fmt.money(incActual)}</td><td></td></tr>
               <tr><td>Utgifter</td><td class="mon-num">${fmt.money(expPlanned)}</td><td class="mon-num">${fmt.money(expActual)}</td><td class="mon-num"><b class="${expPlanned - expActual < 0 ? 'neg' : ''}">${fmt.money(expPlanned - expActual)}</b></td></tr>
-              <tr class="mon-total"><td><b>Kvar efter utgifter</b></td><td class="mon-num"><b>${fmt.money(incPlanned - expPlanned)}</b></td><td class="mon-num"><b class="${incActual - expActual < 0 ? 'neg' : ''}">${fmt.money(incActual - expActual)}</b></td><td></td></tr>
+              ${savItems.length ? `<tr><td>Sparande</td><td class="mon-num">${fmt.money(savPlanned)}</td><td class="mon-num">${fmt.money(savActual)}</td><td class="mon-num"><b>${fmt.money(savPlanned - savActual)}</b></td></tr>` : ''}
+              <tr class="mon-total"><td><b>Kvar${savItems.length ? ' efter utgifter och sparande' : ' efter utgifter'}</b></td><td class="mon-num"><b>${fmt.money(toAllocate)}</b></td><td class="mon-num"><b class="${leftActual < 0 ? 'neg' : ''}">${fmt.money(leftActual)}</b></td><td></td></tr>
             </tfoot>
           </table>
         </div>`;

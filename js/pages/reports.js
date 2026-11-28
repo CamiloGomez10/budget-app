@@ -1,6 +1,7 @@
 // Rapporter & insikter – trender och fördelning över en period.
 (() => {
   const { fmt, calc, ui, charts, esc, sum, ym, today, addMonths, COLORS } = App;
+  const SAVE = '#b8892f'; // sparandets färg (samma som i transaktionslistan)
   let period = 'year'; // 'year' | '12m'
 
   function monthKeys() {
@@ -16,11 +17,12 @@
 
   function data(s) {
     const keys = monthKeys();
-    const months = keys.map(k => ({ key: k, ...calc.monthTotals(k), savings: sum(calc.txInMonth(k).filter(t => t.type === 'expense' && calc.isSaving(t.category)).map(t => t.amount)) }));
+    const months = keys.map(k => { const t = calc.monthTotals(k); return { key: k, ...t, savings: t.saving }; });
     const from = App.period.range(keys[0]).start, to = App.period.range(keys[11]).end;
     const tx = s.transactions.filter(t => t.date >= from && t.date <= to);
-    const byCat = calc.byCategory(tx);
-    const catItems = s.categories.map(c => ({ name: c.name, color: c.color, value: byCat[c.name] || 0 }))
+    // Sparande är inte en utgift: bara riktiga utgifter i "Vart pengarna tog vägen"
+    const byCat = Object.fromEntries(Object.entries(calc.byCategory(tx)).filter(([n]) => !calc.isSaving(n)));
+    const catItems = s.categories.filter(c => !calc.isSaving(c.name)).map(c => ({ name: c.name, color: c.color, value: byCat[c.name] || 0 }))
       .concat(Object.keys(byCat).filter(n => !s.categories.some(c => c.name === n)).map(n => ({ name: n, color: '#8b8178', value: byCat[n] })));
     let running = 0;
     const savingsCum = months.map(m => (running += m.savings));
@@ -75,10 +77,10 @@
       });
 
       const cashflow = ui.card({
-        overline: 'Kassaflöde', title: 'Inkomster och utgifter',
-        right: ui.legend([{ name: 'Inkomster', color: COLORS.income }, { name: 'Utgifter', color: COLORS.expense }]),
+        overline: 'Kassaflöde', title: 'Inkomster, utgifter och sparande',
+        right: ui.legend([{ name: 'Inkomster', color: COLORS.income }, { name: 'Utgifter', color: COLORS.expense }, { name: 'Sparande', color: SAVE }]),
         body: hasTx
-          ? `<div class="chart" id="repCashflow"></div>${ui.tableView(['Månad', 'Inkomster', 'Utgifter'], d.months.map(m => [longLabel(m.key), fmt.money0(m.income), fmt.money0(m.expense)]))}`
+          ? `<div class="chart" id="repCashflow"></div>${ui.tableView(['Månad', 'Inkomster', 'Utgifter', 'Sparande'], d.months.map(m => [longLabel(m.key), fmt.money0(m.income), fmt.money0(m.expense), fmt.money0(m.saving)]))}`
           : ui.empty('Inget kassaflöde ännu'),
       });
 
@@ -125,10 +127,11 @@
         items: d.catItems, center: { label: 'Totalt', value: fmt.money0(d.totalSpent) }, size: 180, label: 'Utgifter per kategori',
       });
       charts.bars(root.querySelector('#repCashflow'), {
-        label: 'Inkomster och utgifter', labels, tooltipLabels: tips, height: 220,
+        label: 'Inkomster, utgifter och sparande', labels, tooltipLabels: tips, height: 220,
         series: [
           { name: 'Inkomster', color: COLORS.income, values: d.months.map(m => m.income) },
           { name: 'Utgifter', color: COLORS.expense, values: d.months.map(m => m.expense) },
+          { name: 'Sparande', color: SAVE, values: d.months.map(m => m.saving) },
         ],
       });
       charts.bars(root.querySelector('#repSavings'), {
