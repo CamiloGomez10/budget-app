@@ -269,3 +269,35 @@ body.mon-dragging, body.mon-dragging * { cursor: grabbing !important; -webkit-us
 .rc-scroll { max-height: min(330px, 52vh); overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; padding: 0 6px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .rc-month { padding: 10px 0 4px; }
 .rc-month-name { font-family: var(--serif); font-size: 17px; font-weight: 600; margin: 0 2px 8px; }
+
+/* ---------- Budget: fördelning + redigerbar Budget per kategori med flikar ---------- */
+.bud-grid { display: grid; gap: 16px; grid-template-columns: minmax(250px, 0.9fr) minmax(0, 2.4fr); align-items: start; }
+@media (max-width: 1000px) { .bud-grid { grid-template-columns: 1fr; } }
+.bud-donut-card .bud-donut-wrap { flex-direction: column; gap: 18px; }
+.bud-donut-card .bud-legend { width: 100%; min-width: 0; }
+.bud-donut-card .donut-center b { font-size: 26px; }
+.bud-tabs { display: flex; gap: 4px; flex-wrap: wrap; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--card-border); }
+.bud-tab { display: inline-flex; align-items: center; gap: 7px; border: 1px solid transparent; background: transparent; color: var(--muted); font: 500 13px/1 var(--sans); padding: 8px 12px; border-radius: 999px; cursor: pointer; transition: background var(--ease), color var(--ease); }
+.bud-tab:hover { color: var(--text); background: var(--hover); }
+.bud-tab[aria-selected="true"] { color: var(--text); background: var(--hover); border-color: var(--border-strong); }
+.bud-tab-n { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.bud-edit { min-width: 600px; }
+.bud-edit td { padding-top: 7px; padding-bottom: 7px; }
+.bud-edit .mon-cat { min-height: 0; gap: 10px; }
+.bud-edit .mon-grip { color: var(--faint); cursor: grab; padding: 4px 2px; }
+.bud-edit .mon-grip:hover { color: var(--text); }
+.bud-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bud-plan { width: 150px; }
+.bud-plan .input-money input { min-height: 34px; padding-top: 6px; padding-bottom: 6px; text-align: right; }
+.bud-plan .mon-share-btn { height: 34px; width: 100%; }
+.bud-edit tfoot td { text-align: right; padding: 12px 10px 2px; font-weight: 600; border-top: 1px solid var(--border-strong); border-bottom: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.bud-edit tfoot td:first-child { text-align: left; color: var(--muted); font-weight: 500; }
+.bud-help { margin-top: 10px; font-size: 12px; }
+.bud-edit tr.mon-row:hover td { background: var(--hover); }
+/* Långa tabeller: ringkortet följer med när man scrollar; delade belopp högerställda som de andra */
+.bud-donut-card { position: sticky; top: 90px; }
+@media (max-width: 1000px) { .bud-donut-card { position: static; } }
+.bud-plan .mon-share-btn { border-color: #383838; padding: 0 10px; gap: 6px; }
+.bud-plan .mon-share-val { text-align: right; font-weight: 500; }
+.bud-plan .mon-share-ico { color: var(--accent); flex-shrink: 0; }
+.bud-donut-card .donut-center span { font-size: 11px; max-width: 108px; line-height: 1.3; margin-top: 2px; }

@@ -1,7 +1,7 @@
 // Budget › Månad – fördela periodens inkomst och följ utfallet. Samlar det som förut
 // var Månadsbudget, Lönplanering och 50/30/20: allt läser och skriver samma budget.
-// Tabellen är uppdelad per huvudkategori (Inkomster först). Inom varje huvudkategori
-// visas underkategorierna i den ordning du väljer genom att dra dem.
+// "Budget per kategori" har en flik per huvudkategori (Inkomster först). Budgeten ändras direkt i
+// tabellen och underkategorierna visas i den ordning du väljer genom att dra dem.
 (() => {
   const { fmt, calc, ui, charts, esc, sum, COLORS } = App;
   let offset = 0; // 0 = innevarande period, -1 = förra, +1 = nästa
@@ -34,14 +34,14 @@
   // Skillnad: för inkomster är mer än planerat bra, för utgifter är mindre bra
   const diffOf = (kind, planned, actual) => (kind === 'income' ? actual - planned : planned - actual);
 
-  function rowHTML(r, kind, key) {
-    const share = r.planned > 0 ? r.actual / r.planned : 0;
-    const diff = diffOf(kind, r.planned, r.actual);
-    const color = kind === 'income' ? 'var(--dark)' : r.color;
+  // Rad i "Budget per kategori": namn (dra för att flytta), budget (går att ändra), utfall, kvar, förbrukat
+  function budRowHTML(r, kind) {
     const shared = kind === 'expense' && calc.isShared(r.name);
     const n = esc(r.name);
-    // Delad kategori: bara din del syns. Ett tryck öppnar en liten ruta med fördelningen.
-    let planCell = ui.moneyInput(`class="mon-input" data-cat="${n}" min="0" value="${r.planned || 0}" aria-label="Planerat för ${n}"`);
+    const left = diffOf(kind, r.planned, r.actual);
+    const used = r.planned > 0 ? r.actual / r.planned : (r.actual > 0 ? 1 : 0);
+    const over = kind === 'expense' && r.actual > r.planned;
+    let planCell = ui.moneyInput(`class="mon-input" data-cat="${n}" min="0" value="${r.planned || 0}" aria-label="Budget för ${n}"`);
     if (shared) {
       planCell = `<button type="button" class="mon-share-btn" data-share="${n}" aria-haspopup="dialog" aria-expanded="false"
           aria-label="Din del av ${n}: ${fmt.money(r.planned || 0)}. Tryck för att ändra fördelningen">
@@ -49,49 +49,16 @@
       </button>`;
     }
     return `<tr class="mon-row" data-cat="${n}" data-kind="${kind}">
-      <td>
-        <div class="mon-cat">
-          <span class="mon-grip" tabindex="0" role="button" aria-label="Flytta ${n}. Dra, eller använd pil upp och pil ner">${GRIP}</span>
-          <div class="mon-cat-body">
-            <div class="mon-cat-line"><b>${n}</b>${shared ? ui.pill('Delad', 'soft') : ''}</div>
-            <div class="mon-cat-bar"><span class="mon-pct">${r.planned > 0 ? fmt.pct(share) : '–'}</span>${ui.progress(share, color)}</div>
-          </div>
-        </div>
-      </td>
-      <td>${planCell}</td>
-      <td class="mon-num">${fmt.money(r.actual)}</td>
-      <td class="mon-num"><b class="${diff < 0 ? 'neg' : ''}">${fmt.money(diff)}</b></td>
+      <td><div class="mon-cat">
+        <span class="mon-grip" tabindex="0" role="button" aria-label="Flytta ${n}. Dra, eller använd pil upp och pil ner">${GRIP}</span>
+        <span class="swatch" style="background:${kind === 'income' ? 'var(--accent)' : r.color}"></span>
+        <b class="bud-name">${n}</b>${shared ? ui.pill('Delad', 'soft') : ''}
+      </div></td>
+      <td class="bud-plan">${planCell}</td>
+      <td class="mon-num">${fmt.money0(r.actual)}</td>
+      <td class="mon-num ${left < 0 ? 'neg' : ''}">${fmt.money0(left)}</td>
+      <td><div class="bud-used">${ui.progress(Math.min(1, used), over ? 'var(--danger)' : 'var(--accent)')}<span class="${over ? 'neg' : ''}">${r.planned > 0 || r.actual > 0 ? fmt.pct(used) : '–'}</span></div></td>
     </tr>`;
-  }
-
-  // Ihopfällda huvudkategorier sparas på enheten (bara en visningsinställning)
-  const COLLAPSE_KEY = 'budget-collapsed-groups';
-  const collapsed = () => { try { return new Set(JSON.parse(localStorage.getItem(COLLAPSE_KEY)) || []); } catch (e) { return new Set(); } };
-  const saveCollapsed = set => { try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...set])); } catch (e) { /* ignorera */ } };
-  const CHEVRON = '<svg class="mon-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
-  function groupHTML(g, key, closed) {
-    const planned = sum(g.items.map(r => r.planned));
-    const actual = sum(g.items.map(r => r.actual));
-    const diff = diffOf(g.kind, planned, actual);
-    const sums = `<td class="mon-num">${fmt.money(planned)}</td>
-        <td class="mon-num">${fmt.money(actual)}</td>
-        <td class="mon-num"><span class="${diff < 0 ? 'neg' : ''}">${fmt.money(diff)}</span></td>`;
-    const isClosed = closed.has(g.name);
-    // Summan står sist i gruppen. När gruppen är ihopfälld visas den på rubrikraden i stället.
-    return `<tbody class="mon-group ${g.kind === 'income' ? 'mon-group-income' : ''} ${isClosed ? 'is-collapsed' : ''}" data-group="${esc(g.name)}">
-      <tr class="mon-group-head">
-        <th scope="rowgroup">
-          <button type="button" class="mon-toggle" aria-expanded="${!isClosed}">${CHEVRON}<span>${esc(g.name)}</span> <span class="mon-count">${g.items.length}</span></button>
-        </th>
-        ${sums.replace(/class="mon-num"/g, 'class="mon-num mon-head-sum"')}
-      </tr>
-      ${g.items.map(r => rowHTML(r, g.kind, key)).join('')}
-      <tr class="mon-group-foot">
-        <td>Totalt ${esc(g.name)}</td>
-        ${sums}
-      </tr>
-    </tbody>`;
   }
 
   // ---------- Fördelning av en delad kategori (liten ruta bredvid beloppet) ----------
@@ -188,7 +155,7 @@
   // mobilen efter att du hållit fingret still en kort stund (annars scrollar sidan).
   // Raden följer med och de andra flyttar sig. Ordningen sparas när du släpper.
   function enableDrag(root) {
-    const table = root.querySelector('.mon-table');
+    const table = root.querySelector('.bud-edit');
     if (!table) return;
     let drag = null; // { row, body, grab, shift }
     const cellsOf = row => [...row.children];
@@ -275,6 +242,7 @@
   }
 
   let bud = null; // sammanfattningen, ritas i mount
+  let budTab = null; // vald huvudkategori i Budget per kategori
   App.page({
     id: 'manadsbudget',
     group: 'budget',
@@ -287,7 +255,6 @@
       const key = keyOf();
       const r = App.period.range(key);
       const groups = calc.grouped(key);
-      const closedGroups = collapsed();
       const expenseGroups = groups.filter(g => g.kind === 'expense');
       const income = groups.find(g => g.kind === 'income');
       const incPlanned = income ? sum(income.items.map(x => x.planned)) : 0;
@@ -317,32 +284,6 @@
           { label: 'Kvar', value: `<span class="${leftActual < 0 ? 'neg' : ''}">${fmt.money(leftActual)}</span>`, hint: `Utgifter ${fmt.money0(expActual)} · sparat ${fmt.money0(savActual)}` },
         ])}`;
 
-      const table = `
-        <div class="mon-table-wrap">
-          <table class="mon-table">
-            <thead><tr><th>Kategori</th><th>Planerat</th><th>Faktiskt</th><th>Skillnad</th></tr></thead>
-            ${groups.map(g => groupHTML(g, key, closedGroups)).join('<tbody class="mon-gap" aria-hidden="true"><tr><td colspan="4"></td></tr></tbody>')}
-            <tfoot>
-              <tr><td>Inkomster</td><td class="mon-num">${fmt.money(incPlanned)}</td><td class="mon-num">${fmt.money(incActual)}</td><td></td></tr>
-              <tr><td>Utgifter</td><td class="mon-num">${fmt.money(expPlanned)}</td><td class="mon-num">${fmt.money(expActual)}</td><td class="mon-num"><b class="${expPlanned - expActual < 0 ? 'neg' : ''}">${fmt.money(expPlanned - expActual)}</b></td></tr>
-              ${savItems.length ? `<tr><td>Sparande</td><td class="mon-num">${fmt.money(savPlanned)}</td><td class="mon-num">${fmt.money(savActual)}</td><td class="mon-num"><b>${fmt.money(savPlanned - savActual)}</b></td></tr>` : ''}
-              <tr class="mon-total"><td><b>Kvar${savItems.length ? ' efter utgifter och sparande' : ' efter utgifter'}</b></td><td class="mon-num"><b>${fmt.money(toAllocate)}</b></td><td class="mon-num"><b class="${leftActual < 0 ? 'neg' : ''}">${fmt.money(leftActual)}</b></td><td></td></tr>
-            </tfoot>
-          </table>
-        </div>`;
-
-      const plan = ui.card({
-        overline: 'Fördela inkomsten',
-        title: 'Planera kategorierna',
-        right: (() => {
-          const from = calc.plannedFrom(key);
-          if (from === key) return '';
-          if (!from) return '<span>Ingen budget än. Fyll i beloppen nedan.</span>';
-          return `<span>Samma som ${fmt.month(from)} tills du ändrar något</span>`;
-        })(),
-        body: table,
-      });
-
       const chart = ui.card({
         overline: 'Utfall per huvudkategori',
         title: 'Planerat mot faktiskt',
@@ -370,40 +311,50 @@
           <p class="muted split-help">Räknas på ${calc.monthTotals(key).income ? 'periodens inkomster' : 'den förväntade inkomsten'} (${fmt.money(sp.income)}). Vilken grupp en kategori hör till ändrar du under Inställningar.</p>`,
       });
 
-      // Sammanfattning (bildens layout): ring för använd budget + kompakt tabell per kategori
-      const rows = expItems.filter(x => x.planned > 0 || x.actual > 0).sort((a, b) => b.planned - a.planned);
-      const usedShare = expPlanned > 0 ? expActual / expPlanned : 0;
-      const summary = `<div class="grid-1-2 bud-summary">
+      // Höger: flikar per huvudkategori och en tabell där budgeten går att ändra
+      if (!groups.some(g => g.name === budTab)) budTab = (expenseGroups[0] || groups[0])?.name;
+      const g = groups.find(x => x.name === budTab);
+      const from = calc.plannedFrom(key);
+      const gPlanned = g ? sum(g.items.map(x => x.planned)) : 0, gActual = g ? sum(g.items.map(x => x.actual)) : 0;
+      const gLeft = g ? diffOf(g.kind, gPlanned, gActual) : 0;
+      // Vänster: ringen följer den valda fliken (de största kategorierna i listan, resten som "Övriga")
+      const rows = (g ? g.items : []).filter(x => x.actual > 0).sort((a, b) => b.actual - a.actual);
+      const usedShare = gPlanned > 0 ? gActual / gPlanned : 0;
+      const TOP = 6;
+      const legend = rows.slice(0, TOP).map(x => ({ name: x.name, color: x.color, value: x.actual }));
+      const rest = rows.slice(TOP);
+      if (rest.length) legend.push({ name: `Övriga (${rest.length})`, color: '#5F5A53', value: sum(rest.map(x => x.actual)) });
+      const summary = `<div class="bud-grid">
         ${ui.card({
+          cls: 'bud-donut-card',
+          title: '<span class="card-title-sans">Fördelning</span>',
+          right: g ? `<span>${esc(g.name)}</span>` : '',
           body: `<div class="bud-donut-wrap"><div id="budDonut"></div>
-            <ul class="cat-list bud-legend">${rows.filter(x => x.actual > 0).map(x => `<li><span class="swatch" style="background:${x.color}"></span><span class="name">${esc(x.name)}</span><span class="pct">${fmt.pct(expActual > 0 ? x.actual / expActual : 0)}</span></li>`).join('') || '<li class="muted">Inga utgifter ännu</li>'}</ul></div>`,
+            <ul class="cat-list bud-legend">${legend.map(x => `<li><span class="swatch" style="background:${x.color}"></span><span class="name">${esc(x.name)}</span><span class="pct">${fmt.pct(gActual > 0 ? x.value / gActual : 0)}</span></li>`).join('') || `<li class="muted">${g?.kind === 'income' ? 'Inget inkommet' : 'Inga utgifter'} ännu</li>`}</ul></div>`,
         })}
         ${ui.card({
+          cls: 'bud-edit-card',
           title: '<span class="card-title-sans">Budget per kategori</span>',
-          body: rows.length ? `<div class="bud-table-wrap"><table class="bud-table">
-            <thead><tr><th>Kategori</th><th>Budget</th><th>Utfall</th><th>Kvar</th><th>Förbrukat</th></tr></thead>
-            <tbody>${rows.map(x => {
-              const sh = x.planned > 0 ? x.actual / x.planned : (x.actual > 0 ? 1 : 0);
-              const over = x.actual > x.planned;
-              return `<tr>
-                <td><span class="swatch" style="background:${x.color}"></span> ${esc(x.name)}</td>
-                <td>${fmt.money0(x.planned)}</td><td>${fmt.money0(x.actual)}</td>
-                <td class="${over ? 'neg' : ''}">${fmt.money0(x.planned - x.actual)}</td>
-                <td><div class="bud-used">${ui.progress(Math.min(1, sh), over ? 'var(--danger)' : 'var(--accent)')}<span class="${over ? 'neg' : ''}">${fmt.pct(sh)}</span></div></td>
-              </tr>`;
-            }).join('')}</tbody></table></div>` : ui.empty('Ingen budget ännu', 'Fyll i planerade belopp i tabellen nedan.'),
+          right: from && from !== key ? `<span>Samma som ${fmt.month(from)} tills du ändrar något</span>` : !from ? '<span>Ingen budget än – fyll i beloppen</span>' : '',
+          body: `<div class="bud-tabs" role="tablist" aria-label="Huvudkategori">${groups.map(x => `<button type="button" class="bud-tab" role="tab" data-budtab="${esc(x.name)}" aria-selected="${x.name === budTab}">${esc(x.name)}<span class="bud-tab-n">${x.items.length}</span></button>`).join('')}</div>
+            ${g ? `<div class="bud-table-wrap"><table class="bud-table bud-edit">
+              <thead><tr><th>Kategori</th><th>Budget</th><th>${g.kind === 'income' ? 'Inkommet' : 'Utfall'}</th><th>${g.kind === 'income' ? 'Skillnad' : 'Kvar'}</th><th>${g.kind === 'income' ? 'Inkommet' : 'Förbrukat'}</th></tr></thead>
+              <tbody>${g.items.map(x => budRowHTML(x, g.kind)).join('')}</tbody>
+              <tfoot><tr><td>${g.items.length} ${g.items.length === 1 ? 'kategori' : 'kategorier'}</td><td class="mon-num">${fmt.money0(gPlanned)}</td><td class="mon-num">${fmt.money0(gActual)}</td><td class="mon-num ${gLeft < 0 ? 'neg' : ''}">${fmt.money0(gLeft)}</td><td></td></tr></tfoot>
+            </table></div>
+            <p class="muted bud-help">Ändra beloppen direkt i tabellen. Dra i en kategori för att ändra ordning.</p>` : ui.empty('Inga kategorier', 'Lägg till kategorier under Inställningar.')}`,
         })}
       </div>`;
-      bud = { rows, usedShare, expActual, expPlanned };
-      return `${head}${summary}${plan}<div class="grid-2">${split}${chart}</div>`;
+      bud = { legend, usedShare, actual: gActual, planned: gPlanned, income: g?.kind === 'income' };
+      return `${head}${summary}<div class="grid-2">${split}${chart}</div>`;
     },
 
     mount(root, s) {
       const key = keyOf();
       if (bud && root.querySelector('#budDonut')) {
         charts.donut(root.querySelector('#budDonut'), {
-          items: bud.rows.map(x => ({ name: x.name, color: x.color, value: x.actual })), size: 200, label: 'Använd budget per kategori',
-          center: { value: fmt.pct(bud.usedShare), sub: `${fmt.money0(bud.expActual)} av ${fmt.money0(bud.expPlanned)}` },
+          items: bud.legend, size: 170, label: bud.income ? 'Inkommet per kategori' : 'Använd budget per kategori',
+          center: { value: fmt.pct(bud.usedShare), sub: `${fmt.money0(bud.actual)} av ${fmt.money0(bud.planned)}` },
         });
       }
       // Diagrammet visar huvudkategorierna för utgifter (underkategorierna syns i tabellen)
@@ -435,17 +386,8 @@
       };
       enableDrag(root);
 
-      // Fäll ihop och öppna huvudkategorier
-      root.querySelectorAll('.mon-toggle').forEach(t => t.addEventListener('click', () => {
-        const body = t.closest('.mon-group');
-        const name = body.dataset.group;
-        const set = collapsed();
-        const closing = !body.classList.contains('is-collapsed');
-        body.classList.toggle('is-collapsed', closing);
-        t.setAttribute('aria-expanded', String(!closing));
-        closing ? set.add(name) : set.delete(name);
-        saveCollapsed(set);
-      }));
+      // Flikar: välj huvudkategori i Budget per kategori
+      root.querySelectorAll('[data-budtab]').forEach(t => t.addEventListener('click', () => { budTab = t.dataset.budtab; App.render(); }));
       root.querySelectorAll('.mon-input').forEach(input => {
         input.addEventListener('change', () => {
           const value = Math.max(0, Number(input.value) || 0);

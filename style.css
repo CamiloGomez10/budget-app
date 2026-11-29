@@ -612,7 +612,8 @@ body.auth-wait::after { content: ""; position: fixed; inset: 0; background: var(
 .calc-ops button:hover { background: #2E2E2E; }
 
 /* ---------- Översikt (bildens layout) ---------- */
-.card-title-sans { font-family: var(--sans); font-size: 16px; font-weight: 600; letter-spacing: 0; }
+/* Kortrubriker har alltid samma stil (serif) – klassen finns kvar men ändrar inget */
+.card-title-sans { font: inherit; }
 .range-pills { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--white); border: 1px solid var(--card-border); }
 .range-pill { border: 0; background: transparent; color: var(--muted); font: 600 11.5px/1 var(--sans); padding: 6px 10px; border-radius: 999px; cursor: pointer; transition: background var(--ease), color var(--ease); }
 .range-pill:hover { color: var(--text); }
