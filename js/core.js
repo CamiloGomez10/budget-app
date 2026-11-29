@@ -971,7 +971,9 @@ const App = (() => {
         const innerW = W - pad.left - pad.right, innerH = H - pad.top - pad.bottom;
         // Axeln börjar nära de lägsta värdena (inte på 0), så att förändringar syns
         const vMin = Math.min(...values), vMax = Math.max(...values);
-        const step = niceMax(Math.max(4, (vMax - vMin) * 1.25) / 4);
+        // Ligger värdet still används en del av beloppet som spann, annars blir alla axelrader samma tal
+        const spread = vMax - vMin || Math.abs(vMax) * 0.2;
+        const step = niceMax(Math.max(4, spread * 1.25) / 4);
         let min = Math.floor((vMin - (vMax - vMin) * 0.15) / step) * step;
         if (vMin >= 0 && min < 0) min = 0;
         while (min + step * 4 < vMax) min += step;

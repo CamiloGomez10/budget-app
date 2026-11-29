@@ -301,3 +301,7 @@ body.mon-dragging, body.mon-dragging * { cursor: grabbing !important; -webkit-us
 .bud-plan .mon-share-val { text-align: right; font-weight: 500; }
 .bud-plan .mon-share-ico { color: var(--accent); flex-shrink: 0; }
 .bud-donut-card .donut-center span { font-size: 11px; max-width: 108px; line-height: 1.3; margin-top: 2px; }
+/* Översikt › Utveckling: kontoval bredvid tidsperioden */
+.dev-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.dev-acc .csel-btn { border-radius: 999px; border-color: var(--card-border); background: var(--white); padding: 7px 12px; gap: 8px; max-width: 190px; }
+.dev-acc .csel-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

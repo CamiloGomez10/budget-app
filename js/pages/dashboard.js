@@ -4,6 +4,8 @@
   const { fmt, calc, ui, charts, esc, today, period } = App;
   const RANGES = [{ id: '1m', label: '1M', months: 1 }, { id: '3m', label: '3M', months: 3 }, { id: '6m', label: '6M', months: 6 }, { id: '1y', label: '1Å', months: 12 }];
   let devRange = '1m';
+  let devAcc = null; // valt konto i Utveckling (standard: lönekontot)
+  const devAccount = s => s.accounts.find(a => a.id === devAcc && !a.archived) || calc.defaultAccount();
   // Punkter för Utveckling: dagar i perioden (1M), annars veckor (3–6M) eller halvmånader (1Å)
   function devPoints(key, months) {
     const end = App.parseISO(App.iso(today()));
@@ -66,9 +68,10 @@
       // Utveckling: saldot på lönekontot över tid (1M = perioden dag för dag, annars per vecka/månad)
       const devCard = ui.card({
         title: '<span class="card-title-sans">Utveckling</span>',
-        right: `<div class="range-pills" role="tablist" aria-label="Tidsperiod">${RANGES.map(r => `<button type="button" class="range-pill" data-range="${r.id}" aria-pressed="${devRange === r.id}">${r.label}</button>`).join('')}</div>`,
-        body: calc.defaultAccount()
-          ? `<div class="chart" id="dashDev"></div><p class="muted dev-sub">Saldo på ${esc(calc.defaultAccount().name)}</p>`
+        right: `<div class="dev-controls">${s.accounts.filter(a => !a.archived).length > 1 ? `<span class="select-pill dev-acc"><select id="devAcc" aria-label="Konto">${s.accounts.filter(a => !a.archived).map(a => `<option value="${a.id}" ${a.id === devAccount(s)?.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></span>` : ''}
+          <div class="range-pills" role="tablist" aria-label="Tidsperiod">${RANGES.map(r => `<button type="button" class="range-pill" data-range="${r.id}" aria-pressed="${devRange === r.id}">${r.label}</button>`).join('')}</div></div>`,
+        body: devAccount(s)
+          ? `<div class="chart" id="dashDev"></div><p class="muted dev-sub">Saldo på <span id="devAccName">${esc(devAccount(s).name)}</span></p>`
           : ui.empty('Inget konto ännu', 'Lägg till ett lönekonto under Förmögenhet.'),
       });
 
@@ -172,8 +175,8 @@
     },
 
     mount(root, s) {
-      const acc = calc.defaultAccount();
       const drawDev = () => {
+        const acc = devAccount(App.state);
         const el = root.querySelector('#dashDev');
         if (!el || !acc) return;
         const r = RANGES.find(x => x.id === devRange);
@@ -183,6 +186,11 @@
         charts.line(el, { labels: pts.map(lbl), tooltipLabels: pts.map(d => fmt.date(d)), values, height: 210, name: acc.name, label: `Saldo på ${acc.name}` });
       };
       drawDev();
+      root.querySelector('#devAcc')?.addEventListener('change', e => {
+        devAcc = e.target.value;
+        const n = root.querySelector('#devAccName'); if (n) n.textContent = devAccount(App.state).name;
+        drawDev();
+      });
       root.querySelectorAll('.range-pill').forEach(b => b.addEventListener('click', () => {
         devRange = b.dataset.range;
         root.querySelectorAll('.range-pill').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
