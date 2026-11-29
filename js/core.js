@@ -1001,7 +1001,9 @@ const App = (() => {
         labels.forEach((l, i) => { if (i % every === 0 || i === n - 1) svg += `<text class="axis-label" x="${x(i)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${esc(l)}</text>`; });
         const slot = n > 1 ? innerW / (n - 1) : innerW;
         values.forEach((v, i) => {
-          svg += `<rect class="hit" data-i="${i}" tabindex="0" x="${x(i) - slot / 2}" y="${pad.top}" width="${slot}" height="${innerH}" aria-label="${esc(labels[i])}: ${esc(format(v))}"/>`;
+          // Hover-ytan hålls inom diagrammet (första och sista punkten får en halv bredd)
+          const x0 = Math.max(pad.left, x(i) - slot / 2), x1 = Math.min(W - pad.right, x(i) + slot / 2);
+          svg += `<rect class="hit" data-i="${i}" tabindex="0" x="${x0}" y="${pad.top}" width="${x1 - x0}" height="${innerH}" aria-label="${esc(labels[i])}: ${esc(format(v))}"/>`;
         });
         el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || 'Linjediagram')}">${svg}</svg>`;
         el.querySelectorAll('.hit').forEach(rc => {
