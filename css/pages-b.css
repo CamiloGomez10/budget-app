@@ -242,3 +242,6 @@
 @media (max-width: 640px) { .nw-kpis { grid-template-columns: 1fr; } }
 
 @media (max-width: 420px) { .mcal { gap: 6px 2px; } .mcal-day { font-size: 13px; } }
+/* Avstämning: skillnad mot banken */
+.acc-diff { color: var(--warning); font-weight: 600; }
+.acc-diff-pill { display: inline-block; font-size: 11px; font-weight: 600; color: var(--warning); border: 1px solid rgba(201, 163, 106, 0.4); background: rgba(201, 163, 106, 0.1); border-radius: 999px; padding: 1px 8px; margin-left: 4px; vertical-align: 1px; }

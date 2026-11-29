@@ -24,9 +24,14 @@
     const linked = a.categories || [];
     const isDef = def && def.id === a.id;
     const sub = [TYPES[a.type] || '', linked.length ? `Får: ${linked.join(', ')}` : ''].filter(Boolean).map(esc).join(' · ');
-    const rec = a.reconciled
-      ? `Senast avstämt ${fmt.date(a.reconciled.date)}${a.reconciled.diff ? ` (justerat ${signed(a.reconciled.diff)})` : ' (stämde)'}`
-      : 'Inte avstämt mot banken än';
+    // Avstämning: bankens saldo jämförs med appens saldo samma dag. Startsaldot ändras aldrig,
+    // skillnaden visas tills transaktionerna är rättade (räknas om varje gång).
+    const r = a.reconciled;
+    const recDiff = r && r.bank != null ? Math.round((r.bank - (calc.balances(r.date)[a.id] || 0)) * 100) / 100 : 0;
+    const rec = !r ? 'Inte avstämt mot banken än'
+      : r.bank == null ? `Senast avstämt ${fmt.date(r.date)}${r.diff ? ` (justerat ${signed(r.diff)})` : ' (stämde)'}`
+      : recDiff === 0 ? `Stämmer med banken (${fmt.money(r.bank)} den ${fmt.date(r.date)})`
+      : `<span class="acc-diff">Skiljer ${signed(recDiff)} mot banken</span><br>Banken: ${fmt.money(r.bank)} · appen: ${fmt.money(r.bank - recDiff)} (${fmt.date(r.date)}). ${recDiff > 0 ? 'Appen visar för lite: kanske saknas en insättning, eller så är en utgift för stor eller bokad på fel konto.' : 'Appen visar för mycket: kanske saknas en utgift, eller så är en insättning för stor eller bokad på fel konto.'} Rätta transaktionen så försvinner skillnaden.`;
     const invest = a.type === 'investment';
     const pct = a.deposited > 0 ? ` (${a.gain >= 0 ? '+' : '−'}${fmt.pct(Math.abs(a.gain) / a.deposited, 1)})` : '';
     const gainLine = a.valuation
@@ -63,7 +68,7 @@
       <details data-acc="${a.id}" ${open.has(a.id) ? 'open' : ''}>
         <summary class="acc-row">
           ${ui.avatar(a.name || '?', TYPE_COLOR[a.type] || 'var(--dark)')}
-          <div class="acc-name"><b>${esc(a.name)}</b> ${isDef ? ui.pill('Standardkonto', 'soft') : ''}<p class="muted">${sub}</p>${gainLine}</div>
+          <div class="acc-name"><b>${esc(a.name)}</b> ${isDef ? ui.pill('Standardkonto', 'soft') : ''}${recDiff ? ` <span class="acc-diff-pill">Diff ${signed(recDiff)}</span>` : ''}<p class="muted">${sub}</p>${gainLine}</div>
           <span class="acc-amount amount ${a.balance < 0 ? 'neg' : ''}">${fmt.money(a.balance)}</span>
           <span class="acc-chevron" aria-hidden="true">${ui.icon('down', 14)}</span>
         </summary>
@@ -238,13 +243,9 @@
         if (reconcile) {
           const input = root.querySelector(`[data-bank="${reconcile}"]`);
           if (input.value === '') { input.focus(); return; }
-          const bank = Number(input.value) || 0;
-          const current = calc.balances()[reconcile] || 0;
-          const diff = Math.round((bank - current) * 100) / 100;
-          edit(reconcile, a => {
-            a.startBalance = Math.round(((Number(a.startBalance) || 0) + diff) * 100) / 100;
-            a.reconciled = { date: iso(today()), diff };
-          });
+          // Startsaldot lämnas orört – bankens saldo sparas och skillnaden visas
+          const bank = Math.round((Number(input.value) || 0) * 100) / 100;
+          edit(reconcile, a => { a.reconciled = { date: iso(today()), bank }; });
         } else if (def) {
           App.update(st => { st.settings.defaultAccountId = def; });
         } else if (restore) {
