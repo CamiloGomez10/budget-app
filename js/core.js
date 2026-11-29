@@ -984,8 +984,12 @@ const App = (() => {
         let d = `M${pts[0][0]},${pts[0][1]}`;
         for (let i = 0; i < pts.length - 1; i++) {
           const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
-          const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
-          const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+          // Kontrollpunkterna hålls mellan de två punkternas höjd, så att kurvan aldrig
+          // svänger ut under/över de riktiga värdena (t.ex. under 0 när saldot är 0)
+          const lo = Math.min(p1[1], p2[1]), hi = Math.max(p1[1], p2[1]);
+          const clampY = v => Math.min(hi, Math.max(lo, v));
+          const c1 = [p1[0] + (p2[0] - p0[0]) / 6, clampY(p1[1] + (p2[1] - p0[1]) / 6)];
+          const c2 = [p2[0] - (p3[0] - p1[0]) / 6, clampY(p2[1] - (p3[1] - p1[1]) / 6)];
           d += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
         }
         let svg = `<defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity="0.28"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>`;
