@@ -483,9 +483,17 @@ const App = (() => {
     balances(until = '', deposited = false) {
       const out = {};
       const since = {};
+      // Startdatum: det som är ifyllt, annars dagen för kontots första transaktion
+      const first = {};
+      if (until) for (const t of state.transactions) for (const m of calc.txMoves(t)) {
+        if (!first[m.accountId] || t.date < first[m.accountId]) first[m.accountId] = t.date;
+      }
       state.accounts.forEach(a => {
         const v = deposited ? null : calc.valuationAt(a, until);
-        out[a.id] = v ? Number(v.value) || 0 : Number(a.startBalance) || 0;
+        // Före startdatumet (dagen kontot öppnades) räknas inte startsaldot med
+        const start = a.startDate || first[a.id];
+        const before = until && start && until < start;
+        out[a.id] = v ? Number(v.value) || 0 : before ? 0 : Number(a.startBalance) || 0;
         since[a.id] = v ? v.date : '';
       });
       for (const t of state.transactions) {

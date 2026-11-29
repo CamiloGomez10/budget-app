@@ -72,10 +72,11 @@
             ${ui.field('Namn', `<input data-name="${a.id}" value="${esc(a.name)}">`)}
             ${ui.field('Typ', `<select data-type="${a.id}">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${k === a.type ? 'selected' : ''}>${v}</option>`).join('')}</select>`)}
             ${ui.field('Startsaldo', ui.moneyInput(`data-start="${a.id}" value="${Number(a.startBalance) || 0}"`))}
+            ${ui.field('Startdatum', `<input type="date" data-opened="${a.id}" value="${a.startDate || ''}">`)}
           </div>
           <p class="muted acc-help">${invest
-            ? 'Startsaldot är vad du hade satt in när du började med budgeten. Insatt = startsaldo + alla insättningar och uttag.'
-            : 'Startsaldot är vad kontot hade när du började med budgeten. Saldot ovan = startsaldo + alla transaktioner.'}</p>
+            ? 'Startsaldot är vad du hade satt in på startdatumet. Insatt = startsaldo + alla insättningar och uttag.'
+            : 'Startsaldot är vad kontot hade på startdatumet. Saldot ovan = startsaldo + alla transaktioner.'} Före startdatumet räknas kontot som 0 kr i diagrammen. Är det tomt används dagen för kontots första transaktion.</p>
 
           ${cats.length ? `<div class="acc-cats">
             <p class="field-label">Sparkategorier som hamnar på det här kontot</p>
@@ -106,14 +107,20 @@
       overline: 'Konto', title: 'Nytt konto', submit: 'Lägg till konto',
       body: `${ui.field('Namn', '<input name="name" required placeholder="t.ex. Lönekonto">')}
         ${ui.field('Typ', `<select name="type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>`)}
-        ${ui.field('Startsaldo', ui.moneyInput('name="start" value="0"'))}
-        <p class="muted">Vad kontot hade när du började med budgeten. Har du lagt in alla transaktioner sedan dess kan du lämna 0.</p>`,
+        <div class="form-grid">
+          ${ui.field('Startsaldo', ui.moneyInput('name="start" value="0"'))}
+          ${ui.field('Startdatum', `<input type="date" name="opened" value="${App.iso(App.today())}">`)}
+        </div>
+        <p class="muted">Vad kontot hade på startdatumet. Före det datumet räknas kontot som 0 kr i diagrammen.</p>`,
       onSubmit(f) {
         const name = String(f.get('name')).trim();
         if (!name) return false;
+        // Det konto som används som standard idag ska inte bytas ut av ett nytt konto
+        const current = calc.defaultAccount()?.id || '';
         App.update(st => {
           const id = uid();
-          st.accounts.push({ id, name, type: f.get('type'), startBalance: Number(f.get('start')) || 0, categories: [], archived: false });
+          if (!st.settings.defaultAccountId && current) st.settings.defaultAccountId = current;
+          st.accounts.push({ id, name, type: f.get('type'), startBalance: Number(f.get('start')) || 0, startDate: String(f.get('opened') || ''), categories: [], archived: false });
           if (!st.settings.defaultAccountId && f.get('type') === 'checking') st.settings.defaultAccountId = id;
         });
       },
@@ -199,6 +206,7 @@
         if (el.dataset.name) { const v = el.value.trim(); if (v) edit(el.dataset.name, a => { a.name = v; }); }
         else if (el.dataset.type) edit(el.dataset.type, a => { a.type = el.value; });
         else if (el.dataset.start) edit(el.dataset.start, a => { a.startBalance = Number(el.value) || 0; });
+        else if (el.dataset.opened) edit(el.dataset.opened, a => { if (el.value) a.startDate = el.value; else delete a.startDate; });
         else if (el.dataset.cat) {
           const cat = el.dataset.cat;
           App.update(st => {
